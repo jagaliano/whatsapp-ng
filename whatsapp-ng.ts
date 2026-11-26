@@ -102,7 +102,7 @@ export default async function (pi: ExtensionAPI) {
     const logger = new WhatsAppNgLogger(false, false);
     let managedClosing = true; let managedLifecycle = 0;
     const managedSpeech = new ManagedSpeechService({ root: getDefaultStorageRoot(), notify: text => _ctx?.ui.notify(text, 'warning') });
-    sessionManager.setSpeechConfigCallback(() => syncManagedSpeech());
+    sessionManager.setSpeechConfigCallback(startup => syncManagedSpeech(startup));
     const audioService = new AudioService(logger, undefined, () => sessionManager.getSttConfig(), async (config, options) => {
         syncManagedSpeech();
         return managedSpeech.gate('stt', config, options);
@@ -430,11 +430,12 @@ export default async function (pi: ExtensionAPI) {
                 direction: 'outgoing', timestamp: Date.now() });
         }
     });
-    function syncManagedSpeech(): void {
+    /** `startup` false (terminal STT saves) retires changed entries only; existing syncs start managed speech. */
+    function syncManagedSpeech(startup = true): void {
         let tts: TtsConfig | undefined;
         try { tts = sessionManager.getSpeechSettings().config; } catch { /* Invalid settings cannot authorize startup. */ }
         managedSpeech.update({ connected: !!_ctx && !managedClosing && !deliberatelyOff && whatsappService.getEffectiveStatus() === 'connected',
-            scope: JSON.stringify([sessionManager.getAuthStateDir(), routingScope()]), stt: sessionManager.getSttConfig(), tts });
+            scope: JSON.stringify([sessionManager.getAuthStateDir(), routingScope()]), stt: sessionManager.getSttConfig(), tts }, { start: startup });
     }
     function stopSpeech(): Promise<void> {
         optionalOutputs.reset();

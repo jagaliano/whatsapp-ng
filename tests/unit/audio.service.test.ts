@@ -280,4 +280,99 @@ describe('AudioService', () => {
 
         expect(console.error).toHaveBeenCalledExactlyOnceWith('[AudioService] Transcription error:');
     });
+
+    describe('backend switches follow the saved settings per note (FFmpeg-independent)', () => {
+        const remoteConfig = { sttEndpoint: 'https://speech.example.test/v1', sttModel: 'fixture', sttEnv: 'FIXTURE_KEY' };
+        const remote = { hostname: 'speech.example.test', origin: 'https://speech.example.test', transcribe: vi.fn() };
+        beforeEach(() => {
+            remote.transcribe.mockReset().mockResolvedValue('remote text');
+            mocks.createRemote.mockImplementation((config: { sttEndpoint?: string }) => config.sttEndpoint ? remote : null);
+        });
+
+        it('routes the next note to the newly saved backend without a new service, restart or reconnect', async () => {
+            let saved: Record<string, string> = {};
+            const service = new AudioService(logger, whisperTranscriber as any, () => saved, undefined, () => ({}));
+            await expect(service.transcribe({})).resolves.toBe('transcribed text');
+            saved = remoteConfig;
+            await expect(service.transcribe({})).resolves.toBe('remote text');
+            saved = {};
+            await expect(service.transcribe({})).resolves.toBe('transcribed text');
+            expect(whisperTranscriber.transcribe).toHaveBeenCalledTimes(2); expect(remote.transcribe).toHaveBeenCalledOnce();
+        });
+    });
+
+    describe('in-flight notes and failures never switch or fall back (US5, FFmpeg-independent)', () => {
+        const remoteConfig = { sttEndpoint: 'https://speech.example.test/v1', sttModel: 'fixture', sttEnv: 'FIXTURE_KEY' };
+        const remote = { hostname: 'speech.example.test', origin: 'https://speech.example.test', transcribe: vi.fn() };
+        const deferred = () => { let settle!: { resolve(value: string): void; reject(error: Error): void };
+            const promise = new Promise<string>((resolve, reject) => { settle = { resolve, reject }; }); return { promise, ...settle }; };
+        beforeEach(() => {
+            remote.transcribe.mockReset().mockResolvedValue('remote text');
+            mocks.createRemote.mockImplementation((config: { sttEndpoint?: string }) => config.sttEndpoint ? remote : null);
+            mocks.downloadContentFromMessage.mockImplementation(async () => createStream(Buffer.from('media')));
+        });
+
+        it.each([['completes', 'remote text'], ['fails', 'Remote STT HTTP 503']] as const)(
+            'a held Remote note that %s after a switch to Local stays on Remote; only the next note uses Local', async (outcome, expected) => {
+                let saved: Record<string, string> = remoteConfig; const held = deferred();
+                remote.transcribe.mockReturnValueOnce(held.promise);
+                const service = new AudioService(logger, undefined, () => saved, undefined, () => ({}));
+                const inFlight = service.transcribe({});
+                await vi.waitFor(() => expect(remote.transcribe).toHaveBeenCalledOnce());
+                saved = {};
+                if (outcome === 'completes') held.resolve('remote text'); else held.reject(new Error('Remote STT HTTP 503'));
+                await expect(inFlight).resolves.toContain(expected);
+                expect(mocks.createLocal).not.toHaveBeenCalled(); expect(whisperTranscriber.transcribe).not.toHaveBeenCalled();
+                expect(remote.transcribe).toHaveBeenCalledOnce();
+                await expect(service.transcribe({})).resolves.toBe('transcribed text');
+                expect(mocks.createLocal).toHaveBeenCalledOnce(); expect(whisperTranscriber.transcribe).toHaveBeenCalledOnce();
+                expect(remote.transcribe).toHaveBeenCalledOnce();
+            });
+
+        it.each([['completes', 'transcribed text'], ['fails', 'synthetic local failure']] as const)(
+            'a held Local note that %s after a switch to Remote stays on Local; only the next note uses Remote', async (outcome, expected) => {
+                let saved: Record<string, string> = {}; const held = deferred();
+                whisperTranscriber.transcribe.mockReturnValueOnce(held.promise);
+                const service = new AudioService(logger, undefined, () => saved, undefined, () => ({}));
+                const inFlight = service.transcribe({});
+                await vi.waitFor(() => expect(whisperTranscriber.transcribe).toHaveBeenCalledOnce());
+                saved = remoteConfig;
+                if (outcome === 'completes') held.resolve('transcribed text'); else held.reject(new Error('synthetic local failure'));
+                await expect(inFlight).resolves.toContain(expected);
+                expect(remote.transcribe).not.toHaveBeenCalled(); expect(mocks.createRemote.mock.calls).toEqual([[{}]]);
+                await expect(service.transcribe({})).resolves.toBe('remote text');
+                expect(remote.transcribe).toHaveBeenCalledOnce(); expect(whisperTranscriber.transcribe).toHaveBeenCalledOnce();
+            });
+
+        it.each(['Remote STT HTTP 503', 'Remote STT request failed', 'Remote STT timed out'])(
+            'a failing Remote request (%s) returns the existing error and never creates or calls Local', async message => {
+                remote.transcribe.mockRejectedValueOnce(new Error(message));
+                const service = new AudioService(logger, undefined, () => remoteConfig, undefined, () => ({}));
+                await expect(service.transcribe({})).resolves.toBe(`[Transcription error: ${message}]`);
+                expect(remote.transcribe).toHaveBeenCalledOnce();
+                expect(mocks.createLocal).not.toHaveBeenCalled(); expect(whisperTranscriber.transcribe).not.toHaveBeenCalled();
+            });
+
+        it('an unset key fails in the real Remote transcriber before any upload, and Local is never created or called', async () => {
+            const actual = await vi.importActual<typeof import('../../src/services/remote-audio.transcriber.ts')>('../../src/services/remote-audio.transcriber.ts');
+            mocks.createRemote.mockImplementation(actual.createRemoteAudioTranscriber);
+            vi.stubEnv('US5_UNSET_STT_KEY', ''); const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+            try {
+                const service = new AudioService(logger, undefined, () => ({ ...remoteConfig, sttEnv: 'US5_UNSET_STT_KEY' }), undefined, () => ({}));
+                await expect(service.transcribe({})).resolves.toBe('[Transcription error: Remote STT API key unavailable; check sttEnv]');
+                expect(fetch).not.toHaveBeenCalled();
+                expect(mocks.createLocal).not.toHaveBeenCalled(); expect(whisperTranscriber.transcribe).not.toHaveBeenCalled();
+            } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+        });
+
+        it('Local unavailable returns the existing unavailability result and makes no Remote request', async () => {
+            mocks.createLocal.mockReturnValue(null); const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+            try {
+                const service = new AudioService(logger, undefined, () => ({}), undefined, () => ({}));
+                await expect(service.transcribe({})).resolves.toContain('Whisper.cpp unavailable');
+                expect(mocks.createRemote.mock.calls).toEqual([[{}]]); expect(remote.transcribe).not.toHaveBeenCalled();
+                expect(fetch).not.toHaveBeenCalled(); expect(mocks.downloadContentFromMessage).not.toHaveBeenCalled();
+            } finally { vi.unstubAllGlobals(); }
+        });
+    });
 });

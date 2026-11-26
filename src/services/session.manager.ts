@@ -5,6 +5,7 @@ import { loadSpeechSettings, speechDefaults, storedSpeechFields, validateSpeechS
 import { readFile, writeFile, mkdir, rm, rename, readdir, chmod, open, lstat } from 'fs/promises';
 import { SessionStatus } from '../models/whatsapp.types.js';
 import type { SttConfig } from './audio-transcriber.js';
+import { StaleSttConfigError } from './stt-config-validation.js';
 import { isSupportedLocale, t, type Locale } from '../i18n.js';
 import { isSttLanguageSyntax } from './local-stt-options.js';
 import { TransportLease } from './transport-lease.service.js';
@@ -24,6 +25,8 @@ import {
 } from './storage-path.js';
 
 class ConfigWriterBusyError extends Error {}
+export { StaleSttConfigError };
+const STT_KEYS = ['sttEndpoint', 'sttModel', 'sttEnv', 'sttLanguage'] as const;
 
 export interface Contact {
     number: string;
@@ -57,7 +60,9 @@ export class SessionManager {
     private openaiKey: string = '';
     private visionModel: string = 'gpt-4o';
     private sttConfig: SttConfig = {};
-    private speechConfigCallback?: () => void;
+    /** In-memory only; bumped after each committed STT change (tool or menu). */
+    private sttConfigRevision = 0;
+    private speechConfigCallback?: (startup: boolean) => void;
     private operatorJid: string = '';
     private finalAfterAttachments = true;
     private storedAutoConnect: unknown;
@@ -483,9 +488,10 @@ export class SessionManager {
         });
     }
 
-    setSpeechConfigCallback(callback: () => void): void { this.speechConfigCallback = callback; }
-    private notifySpeechConfig(): void {
-        try { this.speechConfigCallback?.(); }
+    /** `startup` false asks the lifecycle to retire changed entries without starting managed speech. */
+    setSpeechConfigCallback(callback: (startup: boolean) => void): void { this.speechConfigCallback = callback; }
+    private notifySpeechConfig(startup: boolean): void {
+        try { this.speechConfigCallback?.(startup); }
         catch { console.error('Speech lifecycle update failed; inspect local status.'); }
     }
 
@@ -514,7 +520,7 @@ export class SessionManager {
             this.storedSpeechState = fields;
             this.speechConfigInvalid = false;
             this.speechRevision++;
-            this.notifySpeechConfig();
+            this.notifySpeechConfig(true);
         });
     }
 
@@ -920,11 +926,37 @@ export class SessionManager {
         if (!this.configLoaded || this.configReadFailure) throw new Error('Configuration is unreadable; originals preserved');
         await this.queueConfig(async () => {
             if (!current()) throw new Error('Settings request expired');
-            await this.writeConfig(this.storedSpeechState, this.operatorJid, current, 'atomic', this.finalAfterAttachments,
-                this.storedReplyStats, this.storedGroupReplies, this.storedOptionalOutputs, this.storedReplyReporting, next);
-            this.sttConfig = next;
-            this.notifySpeechConfig();
+            await this.commitSttConfig(next, current, true);
         });
+    }
+
+    getSttConfigRevision(): number { return this.sttConfigRevision; }
+
+    /**
+     * Terminal-menu STT save: authority, then identical-candidate no-op, then staleness, then one atomic write.
+     * Initialization stays outside the queue because ensureInitialized() itself awaits queued work.
+     * Never requests managed-speech startup; existing syncs own startup.
+     */
+    async replaceSttConfig(candidate: SttConfig, expectedRevision: number, current: () => boolean = () => true): Promise<'saved' | 'unchanged'> {
+        const next = { sttEndpoint: candidate.sttEndpoint, sttModel: candidate.sttModel, sttEnv: candidate.sttEnv, sttLanguage: candidate.sttLanguage };
+        await this.ensureInitialized();
+        if (!this.configLoaded || this.configReadFailure) throw new Error('Configuration is unreadable; originals preserved');
+        return this.queueConfig(async () => {
+            if (!current()) throw new Error('Settings request expired');
+            if (STT_KEYS.every(key => this.sttConfig[key] === next[key])) return 'unchanged';
+            if (expectedRevision !== this.sttConfigRevision) throw new StaleSttConfigError();
+            await this.commitSttConfig(next, current, false);
+            return 'saved';
+        });
+    }
+
+    /** Caller holds the config queue. Memory, revision and notification change only after the atomic write. */
+    private async commitSttConfig(next: SttConfig, current: () => boolean, startup: boolean): Promise<void> {
+        await this.writeConfig(this.storedSpeechState, this.operatorJid, current, 'atomic', this.finalAfterAttachments,
+            this.storedReplyStats, this.storedGroupReplies, this.storedOptionalOutputs, this.storedReplyReporting, next);
+        this.sttConfig = next;
+        this.sttConfigRevision++;
+        this.notifySpeechConfig(startup);
     }
 
     getVisionModel(): string {

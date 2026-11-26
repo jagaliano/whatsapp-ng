@@ -261,6 +261,14 @@ flowchart TB
     LanguageSet --> LanguageSaved["Save; refresh cached unavailable local selection"]
     LanguageClear --> LanguageSaved
     LocalLanguage -. "Back to Advanced speech settings" .-> Advanced
+    Advanced --> SttBackend["Transcription backend: Local / Remote STT / Invalid Remote STT configuration"]
+    SttBackend --> SttLocal["Local: confirm when remote fields are saved; clear all four"]
+    SttBackend --> SttDraft["Remote STT draft: edit endpoint, model, key variable name, remote language"]
+    SttDraft --> SttSave["Save: validate, confirm, guarded save"]
+    SttLocal --> SttBackend
+    SttSave --> SttBackend
+    SttDraft -. "Back to Transcription backend" .-> SttBackend
+    SttBackend -. "Back to Advanced speech settings" .-> Advanced
     Advanced["Advanced speech settings"] --> Backend["Speech service (Edge or remote)"]
     Backend --> Edge["Microsoft / Edge (online, unofficial)"]
     Backend --> Remote["Remote speech service (HTTP API)"]
@@ -287,6 +295,7 @@ flowchart TB
 ```
 
 - Local transcription language is independent of remote `sttLanguage`. It shows the effective language/source and any overridden saved value. Blank Set input is rejected; Clear is separate. Set/Clear does not restart Pi, free a working native model or re-probe FFmpeg.
+- **Transcription backend** is terminal-only and labelled with the current state on every render. Field values are shown in its submenu; invalid fields are named only, and the key value is never asked for or shown. Saving reads no key, contacts no provider and starts no managed server; if settings changed elsewhere since the screen opened, a differing save is rejected and the screen reopens with them, while a matching save is a no-op. See the [Remote STT contract](reference.md#remote-speech-endpoints).
 - For Edge, the voice editor is **Edge voice** followed by locale input. For remote providers it is **Remote voice or reference ID**, with named/server-default choices as above. Server-default is never offered for Fish. Back from that standalone remote voice editor returns to Advanced, whereas Back during backend setup returns to the protocol picker.
 - Remote setup values are staged and saved together. Blank endpoint/model/key-variable fields retain existing values; incomplete/invalid configurations are refused. Store the environment-variable name, never an API key value.
 - Here “Remote speech service (HTTP API)” means an HTTP API backend; permitted loopback local servers can use this path too. This is the TTS menu, not an STT provider configuration screen.

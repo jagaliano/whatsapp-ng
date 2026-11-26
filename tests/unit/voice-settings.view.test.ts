@@ -12,9 +12,14 @@ const labels = { backend: 'Speech service (Edge or remote)', mode: 'Default repl
 function setup(selects: string[], inputs: Array<string | undefined> = [], confirms: Array<boolean | (() => boolean)> = [], initial = speechDefaults(), initialLocal: { value?: string; invalid?: boolean } = {}) {
     let settings = structuredClone(initial); let revision = 0; let owner = ''; let current = true;
     let local = structuredClone(initialLocal); let localRevision = 0;
+    let stt: Record<string, string | undefined> = {}; let sttRevision = 0;
     const session = { getSpeechSettings: () => structuredClone(settings), getSpeechRevision: () => revision,
         setSpeechSettings: vi.fn(async (next: SpeechSettings, expected: number, guard: () => boolean) => { if (expected !== revision || !guard()) throw new Error('fixture stale'); settings = validateSpeechSettings(next); revision++; }),
         getOperatorJid: () => owner, setOperatorJid: vi.fn(async (jid: string, guard: () => boolean) => { if (!guard()) throw new Error('fixture stale'); owner = jid; revision++; }),
+        getSttConfig: () => ({ ...stt }), getSttConfigRevision: () => sttRevision,
+        replaceSttConfig: vi.fn(async (candidate: Record<string, string | undefined>, expected: number, guard: () => boolean) => {
+            if (!guard()) throw new Error('Settings request expired'); if (expected !== sttRevision) throw new Error('fixture stale');
+            stt = { ...candidate }; sttRevision++; return 'saved' as const; }),
         getSavedLocalSttLanguage: () => structuredClone(local), getLocalSttLanguageRevision: () => localRevision,
         setLocalSttLanguage: vi.fn(async (value: string, expected: number, guard: () => boolean) => { if (expected !== localRevision || !guard()) throw new Error('fixture stale'); local = { value, invalid: false }; localRevision++; }),
         clearLocalSttLanguage: vi.fn(async (expected: number, guard: () => boolean) => { if (expected !== localRevision || !guard()) throw new Error('fixture stale'); local = { invalid: false }; localRevision++; }) };
@@ -30,7 +35,7 @@ function setup(selects: string[], inputs: Array<string | undefined> = [], confir
         }), input: vi.fn(async () => inputs.shift()),
         confirm: vi.fn(async (_title: string, _message: string) => { const answer = confirms.shift(); return typeof answer === 'function' ? answer() : answer ?? false; }), notify: vi.fn()
     } };
-    return { session, actions, ctx, settings: () => settings, expire: () => { current = false; }, change: () => { revision++; }, changeLocal: () => { localRevision++; }, local: () => local };
+    return { session, actions, ctx, setStt: (next: Record<string, string | undefined>) => { stt = { ...next }; sttRevision++; }, stt: () => stt, settings: () => settings, expire: () => { current = false; }, change: () => { revision++; }, changeLocal: () => { localRevision++; }, local: () => local };
 }
 beforeEach(() => { resetI18n(); vi.unstubAllEnvs(); });
 
@@ -256,5 +261,39 @@ describe('terminal local transcription language', () => {
         await showVoiceSettings(h.ctx as any, h.session as any, h.actions);
         expect(h.actions.refreshLocalTranscription).not.toHaveBeenCalled();
         expect(h.ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining('nothing saved'), 'warning');
+    });
+});
+
+describe('terminal Transcription backend entry', () => {
+    const remote = { sttEndpoint: 'https://speech.example.test/v1', sttModel: 'fixture-model', sttEnv: 'FIXTURE_STT_KEY' };
+    const advanced = (h: ReturnType<typeof setup>) => h.ctx.ui.select.mock.calls.filter(([title]) => title === 'Advanced speech settings').map(([, options]) => options);
+
+    it.each([
+        [{}, 'Transcription backend: Local'],
+        [{ sttLanguage: 'en' }, 'Transcription backend: Local'],
+        [remote, 'Transcription backend: Remote STT'],
+        [{ sttEndpoint: remote.sttEndpoint }, 'Transcription backend: Invalid Remote STT configuration'],
+        [{ sttLanguage: 'English' }, 'Transcription backend: Invalid Remote STT configuration']
+    ])('shows the configured backend in the Advanced entry itself for %j', async (stt, label) => {
+        const h = setup(['Advanced speech settings', 'Back', 'Back']); h.setStt(stt);
+        await showVoiceSettings(h.ctx as any, h.session as any, h.actions);
+        const [options] = advanced(h);
+        expect(options[0]).toBe('Local transcription language'); expect(options[1]).toBe(label);
+        expect(h.ctx.ui.select.mock.calls[0][1]).not.toContain(label);
+    });
+
+    it('opens the submenu and recomputes the entry label after a save', async () => {
+        const h = setup(['Advanced speech settings', 'Transcription backend: Remote STT', 'Local', 'Back to Advanced speech settings', 'Back', 'Back'], [], [true]); h.setStt(remote);
+        await showVoiceSettings(h.ctx as any, h.session as any, h.actions);
+        expect(h.session.replaceSttConfig).toHaveBeenCalledExactlyOnceWith({}, 1, h.actions.current);
+        const lists = advanced(h); expect(lists[0][1]).toBe('Transcription backend: Remote STT'); expect(lists[1][1]).toBe('Transcription backend: Local');
+        expect(h.session.setSpeechSettings).not.toHaveBeenCalled();
+    });
+
+    it('inherits the invalid saved TTS gate without adding a TTS repair path', async () => {
+        const h = setup(['Back']); h.session.getSpeechSettings = () => { throw new Error('Invalid fixture settings'); };
+        await showVoiceSettings(h.ctx as any, h.session as any, h.actions);
+        expect(h.ctx.ui.select.mock.calls[0][1]).toEqual(['Reset voice / reply preferences', 'Back to main menu']);
+        expect(h.session.replaceSttConfig).not.toHaveBeenCalled();
     });
 });

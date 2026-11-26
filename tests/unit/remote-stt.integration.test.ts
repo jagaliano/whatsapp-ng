@@ -26,6 +26,8 @@ describe.skipIf(!ffmpeg)('remote STT with real FFmpeg and an intercepted upload'
         vi.stubEnv('FFMPEG_PATH', ffmpeg!);
         vi.stubEnv('WHATSAPP_NG_PIPELINE_STT_KEY', 'pipeline-fixture-not-a-real-key');
         vi.spyOn(console, 'error').mockImplementation(() => {});
+        // Fail closed before any write: the storage root must resolve inside this disposable HOME.
+        if (getDefaultStorageRoot() !== join(root, '.pi', 'agent', 'extensions', 'whatsapp-ng')) throw new Error('Isolation: storage root is not the fixture root');
     });
     afterEach(async () => {
         vi.restoreAllMocks();
@@ -72,5 +74,62 @@ describe.skipIf(!ffmpeg)('remote STT with real FFmpeg and an intercepted upload'
         expect(JSON.stringify(log.mock.calls)).not.toContain('pipeline-fixture-not-a-real-key');
         expect(await readFile(join(getDefaultStorageRoot(), 'config.json'), 'utf8')).not.toContain('pipeline-fixture-not-a-real-key');
         expect(await readFile(source)).toEqual(ogg);
+    });
+
+    describe('in-flight notes and failures through the real conversion path (US5)', () => {
+        const PROFILE = { sttEndpoint: 'https://speech.example.test/openai/v1', sttModel: 'fixture-model', sttEnv: 'WHATSAPP_NG_PIPELINE_STT_KEY' };
+        const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; };
+        async function fixture() {
+            const source = join(root, 'fixture.ogg');
+            const generated = spawnSync(ffmpeg!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.15', '-c:a', 'libopus', source]);
+            expect(generated.status, generated.stderr.toString()).toBe(0);
+            const ogg = await readFile(source);
+            mocks.download.mockImplementation(async () => (async function* () { yield ogg; })());
+            const settings = new SessionManager(getDefaultStorageRoot());
+            await settings.ensureInitialized();
+            // An injected Local transcriber: observable, and nothing native is loaded.
+            const local = { transcribe: vi.fn(async (wav: string) => {
+                const wave = await readFile(wav); expect(wave.subarray(8, 12).toString()).toBe('WAVE'); return 'local synthetic text'; }) };
+            const service = new AudioService({ log: vi.fn(), error: vi.fn() }, local, () => settings.getSttConfig());
+            return { settings, local, service, media: createStoragePaths().mediaDir };
+        }
+
+        it('a held Remote note completes on Remote after a menu save to Local; the next note is Local only', async () => {
+            const { settings, local, service, media } = await fixture();
+            await settings.setSttConfig(PROFILE);
+            const held = deferred<Response>(); const fetch = vi.fn(() => held.promise); vi.stubGlobal('fetch', fetch);
+            const inFlight = service.transcribe({});
+            await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce(), { timeout: 10_000 });
+            expect(await settings.replaceSttConfig({}, settings.getSttConfigRevision())).toBe('saved');
+            held.resolve(Response.json({ text: 'remote synthetic text' }));
+            await expect(inFlight).resolves.toBe('remote synthetic text');
+            expect(local.transcribe).not.toHaveBeenCalled();
+            await expect(service.transcribe({})).resolves.toBe('local synthetic text');
+            expect(local.transcribe).toHaveBeenCalledOnce(); expect(fetch).toHaveBeenCalledOnce();
+            expect(await readdir(media)).toEqual([]);
+        });
+
+        it('a held Local note completes on Local after a menu save to Remote; the next note is Remote only', async () => {
+            const { settings, local, service } = await fixture();
+            const held = deferred<string>(); local.transcribe.mockImplementationOnce(() => held.promise);
+            const fetch = vi.fn(async () => Response.json({ text: 'remote synthetic text' })); vi.stubGlobal('fetch', fetch);
+            const inFlight = service.transcribe({});
+            await vi.waitFor(() => expect(local.transcribe).toHaveBeenCalledOnce(), { timeout: 10_000 });
+            expect(await settings.replaceSttConfig(PROFILE, settings.getSttConfigRevision())).toBe('saved');
+            held.resolve('local synthetic text');
+            await expect(inFlight).resolves.toBe('local synthetic text');
+            expect(fetch).not.toHaveBeenCalled();
+            await expect(service.transcribe({})).resolves.toBe('remote synthetic text');
+            expect(fetch).toHaveBeenCalledOnce(); expect(local.transcribe).toHaveBeenCalledOnce();
+        });
+
+        it('a failing Remote upload returns the error once and never falls back to Local', async () => {
+            const { settings, local, service, media } = await fixture();
+            await settings.setSttConfig(PROFILE);
+            const fetch = vi.fn(async () => new Response('unavailable', { status: 503 })); vi.stubGlobal('fetch', fetch);
+            await expect(service.transcribe({})).resolves.toBe('[Transcription error: Remote STT HTTP 503]');
+            expect(fetch).toHaveBeenCalledOnce(); expect(local.transcribe).not.toHaveBeenCalled();
+            expect(await readdir(media)).toEqual([]);
+        });
     });
 });

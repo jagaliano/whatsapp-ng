@@ -7,6 +7,7 @@ import type { ReplyOutputMode } from '../services/final-output.service.js';
 import { isSttLanguageSyntax, type LocalSttLanguageResolution } from '../services/local-stt-options.js';
 import { t } from '../i18n.js';
 import { expireSettingsRequest, isSettingsClosed, type SettingsNavigation } from './whatsapp-settings.view.js';
+import { showSttBackendSettings, sttBackendEntryLabel } from './stt-backend.view.js';
 
 export const VOICE_PREVIEW_PHRASE = 'This is an automated voice preview. Esta es una prueba de voz automatizada.';
 export interface VoiceChat { jid: string; recipientJid: string; label: string }
@@ -223,8 +224,10 @@ export async function showVoiceSettings(ctx: ExtensionCommandContext, session: S
         const revision = session.getSpeechRevision();
         const resolved = resolveTtsConfig(settings.config);
         const back = advanced ? t('menu.back.voice') : t('menu.back.main');
+        // Recomputed on every render so the entry itself shows the configured transcription backend.
+        const sttEntry = advanced ? sttBackendEntryLabel(session.getSttConfig()) : undefined;
         const labels = advanced
-            ? [t('voice.localSttLanguage'), t('voice.backend'), t(resolved.provider === 'edge' ? 'voice.edgeVoice' : 'voice.providerVoice'), t('voice.speed'), ...(resolved.provider === 'edge' ? [] : [t('voice.format')]), t('voice.defaultMode'), t('voice.preview'), back]
+            ? [t('voice.localSttLanguage'), sttEntry!, t('voice.backend'), t(resolved.provider === 'edge' ? 'voice.edgeVoice' : 'voice.providerVoice'), t('voice.speed'), ...(resolved.provider === 'edge' ? [] : [t('voice.format')]), t('voice.defaultMode'), t('voice.preview'), back]
             : [t('voice.setupChat'), t('voice.chats'), t('voice.advanced'), t('voice.disable'), back];
         const destination = describeSpeechDestination(settings.config);
         const selected = await ctx.ui.select(advanced ? t('voice.advanced') : t('voice.title', { destination: `${resolved.provider === 'edge' ? t('voice.edge') : destination.service} (${destination.host})`, mode: modeLabel(settings.mode), enabled: settings.enabled ? t('voice.on') : t('voice.off'), approved: settings.approvedDestinationKey ? t('voice.yes') : t('voice.no') }), labels);
@@ -233,6 +236,7 @@ export async function showVoiceSettings(ctx: ExtensionCommandContext, session: S
             if (selected === t('voice.setupChat')) await setupChat();
             else if (selected === t('voice.advanced')) advanced = true;
             else if (selected === t('voice.localSttLanguage')) await editLocalSttLanguage();
+            else if (sttEntry !== undefined && selected === sttEntry) await showSttBackendSettings(ctx, session, actions);
             else if (selected === t('voice.backend')) await updateBackend();
             else if (selected === t('voice.providerVoice')) await editVoice(resolveTtsConfig(settings.config).provider === 'edge');
             else if (selected === t('voice.edgeVoice')) await editVoice(true);

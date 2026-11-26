@@ -1,8 +1,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { AudioTranscriber, AudioTranscriptionOptions, SttConfig } from './audio-transcriber.js';
-import { allowsPlainHttp } from './endpoint-policy.js';
-import { isSttLanguageSyntax } from './local-stt-options.js';
+import { classifySttConfig } from './stt-config-validation.js';
 
 export const REMOTE_STT_MAX_BYTES = 25 * 1024 * 1024;
 const RESPONSE_MAX_BYTES = 1024 * 1024;
@@ -14,16 +13,13 @@ class RemoteSttError extends Error {}
 export function createRemoteAudioTranscriber(config: SttConfig): RemoteAudioTranscriber | null {
     const { sttEndpoint, sttModel, sttEnv, sttLanguage } = config;
     const invalid = () => new RemoteSttError('Remote STT configuration requires HTTPS, or HTTP on loopback / with WHATSAPP_NG_ALLOW_PLAIN_HTTP=1, a model, sttEnv name and optional language code or auto');
-    if (sttLanguage !== undefined && sttLanguage !== '' && !isSttLanguageSyntax(sttLanguage)) throw invalid();
-    if ([sttEndpoint, sttModel, sttEnv].every(value => value === undefined || value === '')) return null;
-    if (typeof sttEndpoint !== 'string' || typeof sttModel !== 'string' || typeof sttEnv !== 'string'
-        || !sttModel.trim() || sttModel.length > 256 || /[\r\n\0]/.test(sttModel)
-        || sttEndpoint.length > 2048 || sttEnv.length > 128 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(sttEnv)) throw invalid();
-    let endpoint: URL;
-    try { endpoint = new URL(sttEndpoint); } catch { throw invalid(); }
-    if (!allowsPlainHttp(endpoint) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw invalid();
+    const { kind } = classifySttConfig(config);
+    if (kind === 'local') return null;
+    if (kind === 'invalid') throw invalid();
+    // classifySttConfig guarantees three valid strings and an accepted endpoint for 'remote'.
+    const endpoint = new URL(sttEndpoint as string);
     endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}/audio/transcriptions`;
-    return new RemoteAudioTranscriber(endpoint, sttModel.trim(), sttEnv, sttLanguage === 'auto' ? undefined : sttLanguage);
+    return new RemoteAudioTranscriber(endpoint, (sttModel as string).trim(), sttEnv as string, sttLanguage === 'auto' ? undefined : sttLanguage);
 }
 
 class RemoteAudioTranscriber implements AudioTranscriber {

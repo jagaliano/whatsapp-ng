@@ -814,6 +814,15 @@ describe('whatsapp-ng owned turn delivery', () => {
             expect(terminal.abort).toHaveBeenCalledOnce(); expect(mocks.whatsappService.stop).toHaveBeenCalledTimes(2);
         } finally { mocks.settingsMenus.connect(); }
     });
+    it('keeps configure_wa_stt and configure_wa_tts active through terminal Off and Connect (FR-022)', async () => {
+        const { pi, ctx } = await setup(); pi.setActiveTools([...pi.getActiveTools(), 'configure_wa_stt', 'configure_wa_tts']);
+        try {
+            await mocks.settingsMenus.off(ctx);
+            expect(pi.getActiveTools()).toEqual(expect.arrayContaining(['configure_wa_stt', 'configure_wa_tts']));
+            expect(pi.getActiveTools()).not.toContain('send_wa_message');
+        } finally { mocks.settingsMenus.connect(); }
+        expect(pi.getActiveTools()).toEqual(expect.arrayContaining(['configure_wa_stt', 'configure_wa_tts', 'send_wa_message']));
+    });
     it('still performs the first deliberate Off when transport is temporarily disconnected', async () => {
         const { ctx } = await setup(); mocks.whatsappService.getStatus.mockReturnValue('disconnected');
         try { await mocks.settingsMenus.off(ctx); expect(ctx.abort).toHaveBeenCalledOnce(); expect(mocks.whatsappService.stop).toHaveBeenCalledOnce(); }

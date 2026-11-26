@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetI18n, t } from '../../src/i18n.ts';
-import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MessageRequest } from '../../src/models/whatsapp.types.ts';
@@ -633,6 +633,33 @@ describe('whatsapp-ng extension', () => {
         for (const sttLanguage of [null, '']) { expect((await tool.execute('clear-language', { sttLanguage })).isError).toBe(false); expect(mocks.sessionManager.setSttConfig.mock.calls.at(-1)![0]).not.toHaveProperty('sttLanguage'); }
         expect((await tool.execute('local', {})).isError).toBe(false); expect(mocks.sessionManager.setSttConfig).toHaveBeenLastCalledWith({}, expect.any(Function));
     });
+    it('agrees with the terminal menu on every complete Remote STT candidate (SC-003 parity)', async () => {
+        const { buildRemoteCandidate } = await import('../../src/services/stt-config-validation.ts');
+        const base = { endpoint: 'https://speech.example.test/v1', model: 'fixture-model', env: 'FIXTURE_STT_KEY' };
+        const candidates: Array<{ endpoint: string; model: string; env: string; language?: string }> = [
+            base, { ...base, language: 'auto' }, { ...base, language: 'pt-BR' }, { ...base, language: 'English' }, { ...base, language: ' en' },
+            { ...base, endpoint: ' https://speech.example.test/v1' }, { ...base, endpoint: 'https://speech.example.test/v1/ ' }, { ...base, endpoint: 'http://127.0.0.1:8096/v1' },
+            { ...base, endpoint: 'http://speech.example.test/v1' }, { ...base, endpoint: ' http://speech.example.test/v1' }, { ...base, endpoint: 'https://u:p@speech.example.test/v1' },
+            { ...base, endpoint: 'https://speech.example.test/v1?k=1' }, { ...base, endpoint: 'https://speech.example.test/v1#x' }, { ...base, endpoint: 'not a url' },
+            { ...base, endpoint: 'https://speech.example.test/' + 'a'.repeat(2048) }, { ...base, model: ' padded ' }, { ...base, model: 'a\nb' }, { ...base, model: 'm\u001bodel' },
+            { ...base, model: 'x'.repeat(257) }, { ...base, env: ' FIXTURE_STT_KEY' }, { ...base, env: 'FIXTURE KEY' }, { ...base, env: '1KEY' }, { ...base, env: 'K'.repeat(129) }
+        ];
+        const { tool } = await sttFixture();
+        for (const optIn of ['', '1']) {
+            vi.stubEnv('WHATSAPP_NG_ALLOW_PLAIN_HTTP', optIn);
+            for (const candidate of candidates) {
+                mocks.sessionManager.setSttConfig.mockClear();
+                const result = await tool.execute('parity', { sttEndpoint: candidate.endpoint, sttModel: candidate.model, sttEnv: candidate.env, ...(candidate.language === undefined ? {} : { sttLanguage: candidate.language }) });
+                const menu = buildRemoteCandidate(candidate);
+                expect(menu.ok, `${optIn}:${JSON.stringify(candidate)}`).toBe(!result.isError);
+                if (menu.ok) expect(mocks.sessionManager.setSttConfig).toHaveBeenCalledWith(menu.config, expect.any(Function));
+                else expect(mocks.sessionManager.setSttConfig).not.toHaveBeenCalled();
+            }
+        }
+        vi.stubEnv('WHATSAPP_NG_ALLOW_PLAIN_HTTP', '');
+        const message = 'Remote STT configuration requires HTTPS, or HTTP on loopback / with WHATSAPP_NG_ALLOW_PLAIN_HTTP=1, a model, sttEnv name and optional language code or auto';
+        expect(JSON.parse((await tool.execute('error-text', { ...sttConfig, sttEnv: ' KEY' })).content[0].text).error).toBe(message);
+    });
     it('rejects invalid language-only local updates before persistence', async () => {
         mocks.sessionManager.getSttConfig.mockReturnValue({} as any); const { pi } = await sttFixture();
         expect((await pi.tools.get('configure_wa_stt').execute('bad-language', { sttLanguage: 'not_a_language' })).isError).toBe(true); expect(mocks.sessionManager.setSttConfig).not.toHaveBeenCalled();
@@ -1087,4 +1114,19 @@ describe('whatsapp-ng extension', () => {
             { deliverAs: 'followUp' }
         );
     });
+
+describe('configure tool exposure is unchanged by the terminal Transcription backend (FR-005, FR-022, SC-007)', () => {
+    it('registers the same tools, command, flags and configure_wa_stt / configure_wa_tts definitions as before the change', async () => {
+        // Fixture: the canonical dump of the pre-change (HEAD) entry, produced from a `git archive HEAD` extraction.
+        const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
+            : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as any)[key])])) : value;
+        const registerExtension = await loadExtension(); const pi = createMockPi(); await registerExtension(pi as any);
+        const pick = (name: string) => canonical(JSON.parse(JSON.stringify(pi.tools.get(name))));
+        const current = { tools: [...pi.tools.keys()].sort(), commands: [...pi.commands.keys()].sort(), flags: [...pi.flags.keys()].sort(),
+            configure_wa_stt: pick('configure_wa_stt'), configure_wa_tts: pick('configure_wa_tts') };
+        const before = JSON.parse(await readFile(new URL('../fixtures/configure-tools-exposure.head.json', import.meta.url), 'utf8'));
+        expect(current).toEqual(before);
+        expect(JSON.stringify(current)).not.toMatch(/Transcription backend|replaceSttConfig/);
+    });
+});
 });

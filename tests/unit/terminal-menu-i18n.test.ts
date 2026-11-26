@@ -44,6 +44,7 @@ function services() {
         getReplyReporting: () => ({ changedFiles: false, interimText: false, liveActivity: false }), getReplyReportingRevision: () => 0,
         getGroupReplies: () => ({ mode: 'mentions-or-replies', context: false }), getGroupRepliesRevision: () => 0,
         getSpeechSettings: () => speechDefaults(), getSpeechRevision: () => 0, getOperatorJid: () => '', getOperatorRevision: () => 0,
+        getSttConfig: () => ({}), getSttConfigRevision: () => 0, replaceSttConfig: vi.fn(async () => 'unchanged'),
         getOptionalOutputs: () => ({ imageTools: [] }), getOptionalOutputsRevision: () => 0,
         setAutoConnect: vi.fn(), setReplyStats: vi.fn(), setFinalAfterAttachments: vi.fn(),
         setSpeechSettings: vi.fn(), setOptionalOutputs: vi.fn(), setGroupReplies: vi.fn(), setReplyReporting: vi.fn()
@@ -229,8 +230,19 @@ describe('terminal translation dictionaries', () => {
             expect(dictionary).toHaveProperty('menu.optional.' + suffix);
         }
     });
+    it('declares every Transcription backend string in every locale', () => {
+        const stt = ['voice.sttBackendEntry', 'voice.sttStateLocal', 'voice.sttStateRemote', 'voice.sttStateInvalid', 'voice.sttEndpointRow', 'voice.sttModelRow',
+            'voice.sttEnvRow', 'voice.sttLanguageRow', 'voice.sttNotSet', 'voice.sttInvalidValue', 'voice.sttHidden', 'voice.sttLanguageAuto', 'voice.sttLanguageUnset',
+            'voice.sttLocalConfirmTitle', 'voice.sttLocalConfirm', 'voice.sttDraftTitle', 'voice.sttEditEndpoint', 'voice.sttEditModel', 'voice.sttEditEnv',
+            'voice.sttEditLanguage', 'voice.sttSave', 'voice.sttEndpointPrompt', 'voice.sttModelPrompt', 'voice.sttEnvPrompt', 'voice.sttLanguagePrompt',
+            'voice.sttHiddenPrompt', 'voice.sttFieldInvalid', 'voice.sttIncomplete', 'voice.sttInvalidFields', 'voice.sttFieldEndpoint', 'voice.sttFieldModel',
+            'voice.sttFieldEnv', 'voice.sttFieldLanguage', 'voice.sttRemoteConfirmTitle', 'voice.sttNoKeyRead', 'voice.sttSaved', 'voice.sttUnchanged',
+            'voice.sttAlreadyLocal', 'voice.sttStale', 'menu.back.sttBackend'];
+        for (const dictionary of dictionaries) for (const key of stt) expect(dictionary, key).toHaveProperty(key);
+        for (const dictionary of dictionaries) expect(dictionary['voice.sttNoKeyRead']).not.toMatch(/only|apenas|solo|seulement|uniquement/i);
+    });
     const keys = Object.keys(fallback).filter(key => /^(menu\.|archive\.menu\.|voice\.|message\.detail\.|message\.reply\.|mediaLimits\.)/.test(key));
-    const identical = new Set(['menu.whatsapp.title', 'menu.recents.grouped.contacts', 'menu.recents.history.messageTitle', 'voice.no', 'message.reply.original', 'message.detail.direction', 'mediaLimits.kind.image', 'mediaLimits.kind.document']);
+    const identical = new Set(['menu.whatsapp.title', 'menu.recents.grouped.contacts', 'menu.recents.history.messageTitle', 'voice.no', 'message.reply.original', 'message.detail.direction', 'mediaLimits.kind.image', 'mediaLimits.kind.document', 'voice.sttStateLocal']);
     it.each([1, 2, 3])('has explicit translations and identical placeholders in locale %s', locale => {
         const words = dictionaries[locale];
         for (const key of keys) {

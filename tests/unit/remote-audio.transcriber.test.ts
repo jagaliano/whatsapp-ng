@@ -81,6 +81,25 @@ describe('OpenAI-compatible remote audio transcription', () => {
         expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', headers: { Authorization: 'Bearer fixture-key-not-a-real-credential' } });
         expect(transcriber.hostname).toBe(new URL(sttEndpoint).host);
     });
+    it('keeps factory results and error text aligned with the shared STT classifier', () => {
+        const message = 'Remote STT configuration requires HTTPS, or HTTP on loopback / with WHATSAPP_NG_ALLOW_PLAIN_HTTP=1, a model, sttEnv name and optional language code or auto';
+        const cases: Array<[Record<string, unknown>, 'local' | 'remote' | 'invalid']> = [
+            [{}, 'local'], [{ sttLanguage: 'en' }, 'local'], [{ sttLanguage: 'English' }, 'invalid'], [{ sttEndpoint: '', sttModel: '', sttEnv: '' }, 'local'],
+            [config, 'remote'], [{ ...config, sttLanguage: 'auto' }, 'remote'], [{ ...config, sttEndpoint: ' https://speech.example.test/v1' }, 'remote'],
+            [{ ...config, sttModel: ' padded ' }, 'remote'], [{ ...config, sttModel: 'model\u001b' }, 'remote'], [{ ...config, sttModel: 'a\nb' }, 'invalid'],
+            [{ ...config, sttEnv: ' KEY' }, 'invalid'], [{ ...config, sttEndpoint: 'http://speech.example.test/v1' }, 'invalid'],
+            [{ ...config, sttEndpoint: 'https://u:p@speech.example.test/v1' }, 'invalid'], [{ ...config, sttEndpoint: 42 }, 'invalid'],
+            [{ sttEndpoint: config.sttEndpoint }, 'invalid'], [{ ...config, sttModel: 'm'.repeat(257) }, 'invalid'], [{ ...config, sttEnv: 'K'.repeat(129) }, 'invalid']
+        ];
+        for (const [input, kind] of cases) {
+            const run = () => createRemoteAudioTranscriber(input as never);
+            if (kind === 'invalid') expect(run, JSON.stringify(input)).toThrow(message);
+            else if (kind === 'local') expect(run(), JSON.stringify(input)).toBeNull();
+            else expect(run(), JSON.stringify(input)).not.toBeNull();
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('allows LAN HTTP only with the exact opt-in and still rejects credentials/query/fragment', () => {
         vi.stubEnv('WHATSAPP_NG_ALLOW_PLAIN_HTTP', '1'); expect(createRemoteAudioTranscriber({ ...config, sttEndpoint: 'http://192.168.1.20/v1' })).not.toBeNull();
         for (const sttEndpoint of ['http://user:pass@127.0.0.1/v1', 'http://127.0.0.1/v1?q=x', 'http://127.0.0.1/v1#x', 'ftp://127.0.0.1/v1']) expect(() => createRemoteAudioTranscriber({ ...config, sttEndpoint })).toThrow(/Remote STT configuration/);

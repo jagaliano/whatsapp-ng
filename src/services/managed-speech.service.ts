@@ -106,7 +106,8 @@ export class ManagedSpeechService {
         return this.entries.get(role)?.status ?? (this.commands.has(role) ? 'stopped' : 'disabled');
     }
     /** Synchronous invalidation precedes asynchronous retirement/startup. */
-    update(state: SpeechState): void {
+    /** `start: false` (terminal STT saves) only records state and retires changed entries: no key read, report or start. */
+    update(state: SpeechState, options: { start?: boolean } = {}): void {
         this.state = state;
         for (const role of roles) {
             const command = this.commands.get(role); const selected = selection(role, state[role]);
@@ -115,6 +116,7 @@ export class ManagedSpeechService {
             const previous = this.entries.get(role);
             if (previous?.key === key) continue;
             if (previous) { this.entries.delete(role); this.queueRetirement(previous); }
+            if (options.start === false) continue;
             // Malformed descriptors have no command/key; report before that skip, matching gate's fail-closed scope.
             if (this.invalid.has(role)) {
                 if (state.connected && selected && loopback(new URL(selected.endpoint))) this.failRole(role, 'configuration');

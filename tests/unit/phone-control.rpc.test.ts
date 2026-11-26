@@ -14,7 +14,7 @@ afterEach(() => { vi.unstubAllEnvs(); resetI18n(); });
 
 /** Real Pi command context/lifecycle; WhatsApp transport and fixture model streams are synthetic. */
 describe('production phone-control Pi RPC gateway', () => {
-    it.each(['phone-polish:en', 'phone-polish:pt-BR', 'phone-polish:es', 'phone-polish:fr', 'menu-polish:en', 'menu-polish:pt-BR', 'menu-polish:es', 'menu-polish:fr', 'direct', 'owner-guidance', 'menu-ui', 'self-lid', 'stats', 'groups', 'self-auto', 'images', 'terminal', 'settings', 'reporting', 'models', 'server-voice', 'spoken-guard', 'tables', 'autoconnect', 'classify', 'classify-terminal', 'reload', 'reload-auto', 'reload-retry', 'reload-invalid', 'reload-fail', 'reload-off', 'reload-account', 'reload-account-auto', 'reload-offrace', 'reload-busy', 'local-preferences:fr', 'local-preferences-override:fr', 'local-preferences-blank:fr', ...(['darwin', 'linux'].includes(process.platform) ? ['managed-manual', 'managed-auto'] : [])])('exercises production phone controls and lifecycle fences (%s)', async scenario => {
+    it.each(['phone-polish:en', 'phone-polish:pt-BR', 'phone-polish:es', 'phone-polish:fr', 'menu-polish:en', 'menu-polish:pt-BR', 'menu-polish:es', 'menu-polish:fr', 'direct', 'owner-guidance', 'menu-ui', 'self-lid', 'stats', 'groups', 'self-auto', 'images', 'terminal', 'settings', 'reporting', 'models', 'server-voice', 'spoken-guard', 'tables', 'autoconnect', 'classify', 'classify-terminal', 'reload', 'reload-auto', 'reload-retry', 'reload-invalid', 'reload-fail', 'reload-off', 'reload-account', 'reload-account-auto', 'reload-offrace', 'reload-busy', 'local-preferences:fr', 'local-preferences-override:fr', 'local-preferences-blank:fr', 'stt-backend', ...(['darwin', 'linux'].includes(process.platform) ? ['managed-manual', 'managed-auto'] : [])])('exercises production phone controls and lifecycle fences (%s)', async scenario => {
         const [mode, locale = 'en'] = scenario.split(':');
         vi.stubEnv('WHATSAPP_NG_LOCALE', locale); initI18n(undefined);
         const root = await mkdtemp(join(tmpdir(), 'wa-phone-rpc-')); const home = join(root, 'home'); const workspace = join(root, 'workspace');
@@ -30,7 +30,7 @@ describe('production phone-control Pi RPC gateway', () => {
         const classify = mode === 'classify' || mode === 'classify-terminal';
         const selfChat = mode === 'self-lid' || mode === 'self-auto'; const modelFixture = classify || mode === 'reload-busy' || ['stats', 'groups', 'self-auto', 'images', 'terminal', 'settings', 'reporting', 'models', 'server-voice', 'spoken-guard', 'tables'].includes(mode) || managed;
         const owner = selfChat ? '15550000009@s.whatsapp.net' : '15550000001@s.whatsapp.net';
-        await writeFile(join(data, 'config.json'), JSON.stringify({ ...(mode.startsWith('local-preferences') ? { locale: 'fr' } : {}), operatorJid: mode === 'owner-guidance' ? '' : owner, allowList: [{ number: '+' + owner.split('@')[0] }],
+        await writeFile(join(data, 'config.json'), JSON.stringify({ ...(mode.startsWith('local-preferences') ? { locale: 'fr' } : {}), operatorJid: mode === 'owner-guidance' || mode === 'stt-backend' ? '' : owner, ...(mode === 'stt-backend' ? { localSttLanguage: 'pt' } : {}), allowList: [{ number: '+' + owner.split('@')[0] }],
             ...(automatic ? { autoConnect: true } : {}),
             ...(classify ? { optionalOutputs: { imageTools: [], terminal: { ownerJid: owner, accountScope: JSON.stringify([join(data, 'auth'), '15550000009@s.whatsapp.net']) },
                 ...(mode === 'classify' ? { autonomous: { kind: 'owner', jid: owner, ownerJid: owner, accountScope: JSON.stringify([join(data, 'auth'), '15550000009@s.whatsapp.net']) } } : {}) } } : {}),
@@ -53,6 +53,7 @@ describe('production phone-control Pi RPC gateway', () => {
             WA_PHONE_RPC_POLISH: mode === 'phone-polish' ? '1' : '0', WA_PHONE_RPC_RELOAD_RACE: mode === 'reload-offrace' ? 'off' : mode === 'reload-busy' ? 'busy' : '', WA_PHONE_RPC_ACCOUNT_STARTS: mode.startsWith('reload-account') ? '2' : '', WA_PHONE_RPC_SLOW_STARTS: ['reload-off', 'reload-offrace'].includes(mode) ? '2' : '', WA_PHONE_RPC_FAIL_STARTS: mode === 'reload-fail' ? '2,3' : ['reload-retry', 'reload-invalid'].includes(mode) ? '2' : '', WA_PHONE_RPC_METRICS: metricsPath, WA_PHONE_RPC_CONFIG: join(data, 'config.json'), WA_PHONE_RPC_SELF_LID: selfChat ? '1' : '0', WA_PHONE_RPC_STATS: mode === 'stats' ? '1' : '0',
             WA_PHONE_RPC_GROUPS: ['groups', 'settings'].includes(mode) ? '1' : '0', WA_PHONE_RPC_SELF_AUTO: mode === 'self-auto' ? '1' : '0', WA_PHONE_RPC_CLASSIFY: classify ? '1' : '0', WA_PHONE_RPC_MODELS: mode === 'models' ? '1' : '0',
             WA_PHONE_RPC_OPTIONAL: ['images', 'terminal', 'tables'].includes(mode) ? mode : '', WA_PHONE_RPC_REPORTING: mode === 'reporting' ? '1' : '0', WA_PHONE_RPC_SERVER_VOICE: mode === 'server-voice' ? '1' : '0', WA_PHONE_RPC_SPOKEN_GUARD: mode === 'spoken-guard' ? '1' : '0',
+            ...(mode === 'stt-backend' ? { FIXTURE_STT_KEY: 'rpc-sentinel-key-never-read' } : {}),
             ...(managed ? { WA_PHONE_RPC_MANAGED: '1', WA_PHONE_RPC_MANAGED_ENDPOINT: endpoint, FIXTURE_KEY: 'synthetic-key', CRISPASR_STT_CMD: JSON.stringify({ executable: process.execPath,
                 args: [join(repo, 'tests/fixtures/managed-speech-server.mjs'), new URL(endpoint).port, 'whisper', 'fixture-loaded-model', 'normal', serverMetrics], cwd: root,
                 endpoint, backend: 'whisper', model: 'fixture-api-model', loadedModel: 'fixture-loaded-model', startupTimeoutMs: 5000 }) } : {}),
@@ -61,7 +62,7 @@ describe('production phone-control Pi RPC gateway', () => {
             '--provider', modelFixture ? 'fixture-phone' : 'openai', '--model', modelFixture ? 'model-01' : 'gpt-4o-mini',
             ...(modelFixture ? ['-e', join(repo, 'whatsapp-ng.ts'), '-e', join(repo, 'tests/fixtures/phone-control-rpc.extension.ts')]
                 : ['-e', join(repo, 'tests/fixtures/phone-control-rpc.extension.ts'), '-e', join(repo, 'whatsapp-ng.ts')]),
-            ...(automatic || managed || reload || mode === 'menu-polish' ? [] : ['--whatsapp-ng-online']), ...(mode === 'self-lid' ? ['--whatsapp-ng-native-polls'] : []),
+            ...(automatic || managed || reload || mode === 'menu-polish' || mode === 'stt-backend' ? [] : ['--whatsapp-ng-online']), ...(mode === 'self-lid' ? ['--whatsapp-ng-native-polls'] : []),
             ...(mode === 'local-preferences-blank' ? ['--', '--whatsapp-ng-locale='] : [])],
             { cwd: workspace, env, stdio: ['pipe', 'pipe', 'pipe'] });
         const waiters = new Map<string, (record: any) => void>(); const records: any[] = []; let buffer = ''; let stderr = ''; let serial = 0;
@@ -301,6 +302,47 @@ describe('production phone-control Pi RPC gateway', () => {
                 expect(await ready()).toBe(1); if (mode === 'reload') expect((await metrics()).socketStarts).toBe(expected);
                 expect((await metrics()).modelStarts).toBe(0); expect(JSON.parse(await readFile(networkPath, 'utf8')).networkAttempts).toBe(0);
                 expect(records.filter(record => record.type === 'extension_error')).toEqual([]); return;
+            }
+            if (mode === 'stt-backend') {
+                // Spec 049 T044: Off, no owner; Local → Remote STT → Local through the production entry.
+                const saved = async () => JSON.parse(await readFile(join(data, 'config.json'), 'utf8'));
+                const input = async (value: string) => {
+                    let dialog: any;
+                    await expect.poll(() => { dialog = records.find(record => record.type === 'extension_ui_request' && record.method === 'input' && !answered.has(record.id)); return !!dialog; }, { timeout: 10_000 }).toBe(true);
+                    answered.add(dialog.id); child.stdin.write(JSON.stringify({ type: 'extension_ui_response', id: dialog.id, value }) + '\n');
+                };
+                const off = prompt('/whatsapp'); await select('Connection'); await select('Turn WhatsApp off'); await confirm(); await off;
+                const toRemote = prompt('/whatsapp'); await select(t('voice.menu'));
+                const advanced = await select(t('voice.advanced'));
+                expect(advanced).toBeDefined();
+                const local = await select('Transcription backend: Local'); expect(local.options).toEqual(expect.arrayContaining(['Transcription backend: Local']));
+                const screen = await select('Remote STT'); expect(screen.title.split('\n')[0]).toBe('Transcription backend: Local'); expect(screen.title).toContain(t('menu.hint.esc'));
+                await select('Edit endpoint'); await input('http://127.0.0.1:9/v1');
+                await select('Edit model'); await input('fixture');
+                await select('Edit key variable name'); await input('FIXTURE_STT_KEY');
+                await select('Save'); await confirm();
+                for (let i = 0; i < 4; i++) await select('Back');
+                await toRemote;
+                expect(await saved()).toMatchObject({ sttEndpoint: 'http://127.0.0.1:9/v1', sttModel: 'fixture', sttEnv: 'FIXTURE_STT_KEY', localSttLanguage: 'pt', operatorJid: '' });
+                expect(Object.keys(await saved()).filter(key => key.startsWith('stt')).sort()).toEqual(['sttEndpoint', 'sttEnv', 'sttModel']);
+                const toLocal = prompt('/whatsapp'); await select(t('voice.menu')); await select(t('voice.advanced'));
+                const remote = await select('Transcription backend: Remote STT');
+                expect(remote.options).toContain('Transcription backend: Remote STT');
+                const remoteScreen = await select('Local'); expect(remoteScreen.title).toContain('Endpoint: http://127.0.0.1:9/v1'); expect(remoteScreen.title).toContain('Key variable name: FIXTURE_STT_KEY');
+                await confirm();
+                for (let i = 0; i < 4; i++) await select('Back');
+                await toLocal;
+                const final = await saved();
+                expect(Object.keys(final).filter(key => key.startsWith('stt'))).toEqual([]);
+                expect(final.localSttLanguage).toBe('pt'); expect(final.operatorJid).toBe('');
+                const notices = records.filter(record => record.type === 'extension_ui_request' && record.method === 'notify').map(record => String(record.message));
+                expect(notices).toEqual(expect.arrayContaining(['Transcription backend saved: Remote STT.', 'Transcription backend saved: Local.']));
+                expect(JSON.stringify(records)).not.toContain('rpc-sentinel-key-never-read');
+                expect(await readFile(join(data, 'config.json'), 'utf8')).not.toContain('rpc-sentinel-key-never-read');
+                expect((await metrics()).socketStarts).toBe(0); expect((await metrics()).modelStarts).toBe(0);
+                expect(JSON.parse(await readFile(networkPath, 'utf8')).networkAttempts).toBe(0);
+                expect(records.filter(record => record.type === 'agent_start' || record.type === 'extension_error')).toEqual([]);
+                return;
             }
             if (mode === 'menu-polish') {
                 const before = await readFile(join(data, 'config.json'), 'utf8');

@@ -101,6 +101,19 @@ describe('friendly menus', () => {
     });
 });
 
+describe('no phone Transcription backend control (FR-005, SC-007)', () => {
+    it('help, status and every friendly menu offer no Transcription backend entry and touch no STT settings', async () => {
+        const create = vi.spyOn(CommandMenuService.prototype, 'create'); const h = fixture();
+        for (const command of ['/help', '/status', '/think', '/voice', '/replies', '/model', '/new', '/off', '/quit']) { await h.handle(command); h.router.reset(); }
+        const shown = [...h.sent, ...h.ports.poll.mock.calls.flatMap(call => call[1].values),
+            ...create.mock.calls.flatMap(([, title, options, body]) => [title, body, ...options.map(option => `${option.label} ${String(option.value)}`)])].join('\n');
+        expect(create).toHaveBeenCalled();
+        for (const text of ['Transcription backend', 'Remote STT', t('voice.sttBackendEntry', { state: t('voice.sttStateLocal') })]) expect(shown).not.toContain(text);
+        expect(Object.keys(h.ports.session)).not.toEqual(expect.arrayContaining(['replaceSttConfig']));
+        expect(readFileSync(new URL('../../src/services/whatsapp-command.router.ts', import.meta.url), 'utf8')).not.toMatch(/stt-backend\.view|replaceSttConfig|sttBackendEntry/);
+    });
+});
+
 describe('complete replies disclosure', () => {
     it.each([false, true])('is unabridged even with invalid preferences (%s)', async invalid => {
         const create = vi.spyOn(CommandMenuService.prototype, 'create'); const h = fixture();

@@ -6,7 +6,8 @@ import { speechDefaults } from '../../src/services/speech-settings.ts';
 function fixture(choices: Array<string | undefined> = []) {
     const ctx = { cwd: '/fixture', ui: { select: vi.fn(async () => choices.shift()), input: vi.fn(async () => undefined),
         editor: vi.fn(async () => undefined), confirm: vi.fn(async () => true), notify: vi.fn() } };
-    const session = { getSpeechSettings: () => speechDefaults(), getSpeechRevision: () => 0, setSpeechSettings: vi.fn() };
+    const session = { getSpeechSettings: () => speechDefaults(), getSpeechRevision: () => 0, setSpeechSettings: vi.fn(),
+        getSttConfig: () => ({}), getSttConfigRevision: () => 0, replaceSttConfig: vi.fn() };
     const actions = { current: () => true, chats: () => [], canonical: (jid: string) => jid, preview: vi.fn(), disclose: vi.fn() };
     return { ctx, session, actions };
 }

@@ -65,6 +65,16 @@ Approve these setting/lifecycle changes separately, close other same-profile own
 
 These source paths have automated production-entry RPC coverage. The operator reported saved startup works, but that does not mark every row or all packaged/platform variants passed.
 
+## Transcription backend menu (operator-run; spec 049)
+
+Run this only on a disposable profile, never on the operator's live data root. For example, start the source entry from step 6 with the isolated environment from step 8 (a fresh `TEST_HOME`, `PI_CODING_AGENT_DIR` under it, `WHATSAPP_NG_LOCALE=en`), then inspect `$TEST_HOME/.pi/agent/extensions/whatsapp-ng/config.json`. Keep WhatsApp **Off** and configure no owner. Recovering or checking a live `config.json` is a separate operator task, not part of this case. Use synthetic values only: leave the named key variable unset or set to a dummy, and use the reserved `.invalid` endpoint below. Send no voice notes in this case.
+
+| Case | Operator action | Expected result |
+| --- | --- | --- |
+| Local → Remote → Local while Off | In `/whatsapp` → **Voice → Advanced speech settings**, open **Transcription backend: Local** → **Remote STT**; enter endpoint `https://stt.invalid/v1`, model `synthetic-model`, key variable name `SYNTHETIC_STT_KEY`; **Save** and confirm. Then choose **Local** and confirm. | No key-value prompt, network activity or connection attempt. The entry reads **Remote STT**, then **Local**. `config.json` holds exactly `sttEndpoint`/`sttModel`/`sttEnv` after Save and none of the four STT fields after Local; the local transcription language is unchanged. |
+
+Result: **Pass** (operator-reported) for Local → Remote STT → Local in a disposable profile, run from this source checkout with the uncommitted spec 049 changes. No live transcription was tested: no voice note, provider request or managed server. This result does not cover the operator's live data root, installed-tarball or other-platform variants, or live `config.json` recovery, which is a separate task.
+
 ## First live batch: text only
 
 **Proposed budget: at most 3 extension-originated text messages to one approved contact. No attachment, reaction, history request, STT change or authentication change.** Confirm this budget and recipient before starting. Wait for each test to settle before continuing.

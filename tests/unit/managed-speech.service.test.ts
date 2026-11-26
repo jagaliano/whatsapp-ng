@@ -260,3 +260,40 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))('owned managed 
         }
     }, 20_000);
 });
+
+describe.skipIf(!['darwin', 'linux'].includes(process.platform))('retire-only configuration updates', () => {
+    /** Counts reads of the synthetic key variable through the service's captured environment. */
+    async function counted(mode = 'normal') {
+        const h = await setup(mode); const reads = { key: 0 }; const notices: string[] = [];
+        const env = new Proxy(h.env, { get(target, property, receiver) { if (property === 'FIXTURE_KEY') reads.key++; return Reflect.get(target, property, receiver); } });
+        const service = new ManagedSpeechService({ root: h.root, env, notify: text => notices.push(text) }); services.push(service);
+        return { ...h, service, reads, notices };
+    }
+    it('records state without reading the key, spawning or reporting when start is false', async () => {
+        const h = await counted();
+        h.service.update(h.selection, { start: false }); h.service.update(h.selection, { start: false });
+        await new Promise(resolve => setTimeout(resolve, 150));
+        expect(h.reads.key).toBe(0); expect(await h.events()).toEqual([]); expect(h.notices).toEqual([]);
+        expect(h.service.getStatus('stt')).not.toBe('starting');
+        await expect(h.service.gate('stt', h.selection.stt)).rejects.toThrow('(stopped)');
+        expect(h.reads.key).toBe(0);
+        h.service.update(h.selection); expect(h.reads.key).toBeGreaterThan(0);
+        await h.service.gate('stt', h.selection.stt); expect((await h.events()).filter(event => event.event === 'spawn')).toHaveLength(1);
+    });
+    it('still retires a running entry whose selection changed, without a replacement start', async () => {
+        const h = await counted(); h.service.update(h.selection); const admission = await h.service.gate('stt', h.selection.stt);
+        const readsAfterStart = h.reads.key;
+        h.service.update({ ...h.selection, stt: { ...h.selection.stt, sttModel: 'other-model' } }, { start: false });
+        expect(admission.signal?.aborted).toBe(true); expect(admission.isCurrent?.()).toBe(false);
+        expect(h.reads.key).toBe(readsAfterStart);
+        h.service.update({ ...h.selection, stt: {} }, { start: false });
+        await h.service.disconnect(); expect((await h.events()).filter(event => event.event === 'spawn')).toHaveLength(1);
+        expect(h.reads.key).toBe(readsAfterStart); expect(h.notices).toEqual([]);
+    });
+    it('skips invalid-descriptor reporting when start is false', async () => {
+        const h = await setup(); const notices: string[] = [];
+        const service = new ManagedSpeechService({ root: h.root, env: { HOME: h.root, CRISPASR_STT_CMD: '{SYNTHETIC-INVALID-DESCRIPTOR' }, notify: message => notices.push(message) }); services.push(service);
+        service.update(h.selection, { start: false }); expect(notices).toEqual([]);
+        service.update(h.selection); expect(notices).toHaveLength(1);
+    });
+});

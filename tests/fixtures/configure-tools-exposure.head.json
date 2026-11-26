@@ -1,0 +1,200 @@
+{
+  "tools": [
+    "check_wa_new_messages",
+    "configure_wa_stt",
+    "configure_wa_tts",
+    "get_wa_conversation_history",
+    "list_wa_conversations",
+    "request_wa_history",
+    "send_reaction",
+    "send_wa_media",
+    "send_wa_message"
+  ],
+  "commands": [
+    "whatsapp"
+  ],
+  "flags": [
+    "verbose",
+    "whatsapp-group",
+    "whatsapp-history-full",
+    "whatsapp-ng-migrate-from",
+    "whatsapp-ng-native-polls",
+    "whatsapp-ng-online"
+  ],
+  "configure_wa_stt": {
+    "description": "Owner/local-only speech-to-text settings. Preserve omitted fields. Initial setup requires endpoint, model and API-key environment variable name, never the key value. Pass {} to restore local transcription. Persists to config.",
+    "label": "Configure WhatsApp STT",
+    "name": "configure_wa_stt",
+    "parameters": {
+      "properties": {
+        "sttEndpoint": {
+          "description": "OpenAI-compatible base URL: HTTPS, or HTTP on loopback / with WHATSAPP_NG_ALLOW_PLAIN_HTTP=1",
+          "type": "string"
+        },
+        "sttEnv": {
+          "description": "Environment variable name that holds the API key (e.g. GROQ_API_KEY)",
+          "type": "string"
+        },
+        "sttLanguage": {
+          "anyOf": [
+            {
+              "description": "Remote language code, or auto for server detection; empty/null clears it. Does not change local CLI language.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sttModel": {
+          "description": "Model name (e.g. whisper-large-v3-turbo)",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "promptSnippet": "configure_wa_stt({sttEndpoint?, sttModel?, sttEnv?, sttLanguage?}) - Owner/local-only remote STT settings; requires a verified owner or verified local request. sttEnv is an environment-variable NAME, never a key. Optional remote language code or auto; null/empty clears language. {} selects local transcription."
+  },
+  "configure_wa_tts": {
+    "description": "Owner/local-only speech backend settings. Preserve omitted fields; null or blank clears a field. Pass {} to select Edge while preserving Edge preferences and reply modes. With explicit openai-compatible protocol, ttsUseServerVoice: true omits voice for servers supporting a built-in voice; never use a placeholder voice. Does not enable speech, approve a destination, read a key or synthesize. Use terminal /whatsapp > Voice for consent/modes and Owner for phone authorization.",
+    "label": "Configure WhatsApp speech",
+    "name": "configure_wa_tts",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "edgeLocale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edgeSpeed": {
+          "anyOf": [
+            {
+              "maximum": 2,
+              "minimum": 0.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edgeVoice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsEndpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsEnv": {
+          "anyOf": [
+            {
+              "description": "Environment-variable NAME only, never the key value",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsFormat": {
+          "anyOf": [
+            {
+              "const": "mp3",
+              "type": "string"
+            },
+            {
+              "const": "wav",
+              "type": "string"
+            },
+            {
+              "const": "opus",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsModel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsProtocol": {
+          "anyOf": [
+            {
+              "const": "fish",
+              "type": "string"
+            },
+            {
+              "const": "openai-compatible",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsSpeed": {
+          "anyOf": [
+            {
+              "maximum": 2,
+              "minimum": 0.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsUseServerVoice": {
+          "anyOf": [
+            {
+              "description": "Explicit opt-in to omit voice for a compatible server; cannot be combined with a named voice",
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ttsVoice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "promptSnippet": "configure_wa_tts updates backend configuration only, for a verified owner or verified local request. Never pass an API-key value. New destinations need separate terminal Voice consent; do not send a spoken copy through another tool."
+  }
+}
