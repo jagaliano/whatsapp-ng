@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.14 — 2026-11-25
 
 - Add a terminal-only **Voice → Advanced speech settings → Transcription backend** entry ([spec 049](specs/049-stt-backend-menu/spec.md)). It shows Local, Remote STT or Invalid Remote STT configuration; **Local** clears all four remote STT fields; **Remote STT** stages endpoint, model, key-variable name and optional remote language, validated verbatim with the same rules as `configure_wa_stt`. It works while WhatsApp is Off or disconnected and without an owner. Saving never asks for, reads or shows the key, contacts the provider, uploads audio or starts a managed server; it retires changed owned processes, and a matching managed server starts on the next existing sync. If the settings changed elsewhere since the screen opened, a differing save is rejected and a matching one is a no-op ([details](docs/reference.md#remote-speech-endpoints)). `configure_wa_stt`, `configure_wa_tts` and phone menus are unchanged.
 
