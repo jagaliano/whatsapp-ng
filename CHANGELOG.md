@@ -3,6 +3,7 @@
 ## 1.1.15 — 2026-12-05
 
 - Recover from WhatsApp Web handshake `405` by checking the current web revision on existing transport retries. Bound the lookup to five seconds, preserve the bundled fallback, and do not treat `405` as revoked credentials. See [migration and recovery](docs/reference.md#migration-and-recovery).
+- Refresh the maintainer lockfile's transitive `ws` from `8.22.0` to `8.23.1` to address [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr). Existing consumer lockfiles need a separate refresh.
 
 ## 1.1.14 — 2026-11-25
 
