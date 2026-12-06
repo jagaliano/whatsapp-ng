@@ -1,5 +1,6 @@
 import {
     makeWASocket,
+    fetchLatestWaWebVersion,
     extractMessageContent,
     generateMessageIDV2,
     DisconnectReason,
@@ -8,6 +9,7 @@ import {
     toNumber,
     type WAMessage,
     type WAMessageKey,
+    type WAVersion,
     type MessageUpsertType,
     type AnyMessageContent,
     type BaileysEventMap,
@@ -118,6 +120,7 @@ export class WhatsAppService {
     private messageSender: MessageSender;
     private isReconnecting = false;
     private reconnectAttempts = 0;
+    private refreshWebVersion = false;
     private verboseMode = false;
     private onIncomingMessageRecorded?: (message: IncomingMessage) => void | Promise<void>;
     private saveCreds?: () => Promise<void>;
@@ -658,6 +661,17 @@ export class WhatsAppService {
         const lease = await this.ensureTransportLease();
         if (generation !== this.sessionGeneration || this.intentionalStop) return;
         const profile = this.sessionManager.getAuthStateDir();
+        let version: WAVersion | undefined;
+        if (this.refreshWebVersion) {
+            const live = await fetchLatestWaWebVersion({ redirect: 'error', signal: AbortSignal.timeout(5_000) });
+            if (generation !== this.sessionGeneration || this.intentionalStop || profile !== this.sessionManager.getAuthStateDir()) return;
+            if (live.isLatest && live.version.length === 3 && live.version.every(part => Number.isInteger(part) && part > 0 && part <= 0xffff_ffff)) {
+                version = live.version;
+                fileLog('[start] Using live WhatsApp Web revision after 405');
+            } else {
+                fileLog('[start] Live WhatsApp Web revision unavailable; using bundled revision');
+            }
+        }
         const scope = lease.createScope(profile);
         this.authScope = scope;
         const { state, saveCreds } = await scope.run(() => this.sessionManager.getAuthState(lease));
@@ -677,6 +691,7 @@ export class WhatsAppService {
         const groupMetadataCache = this.groupMetadataCache;
 
         const socket: WhatsAppSocketLike = makeWASocket({
+            ...(version ? { version } : {}),
             printQRInTerminal: false,
             auth: {
                 creds: state.creds,
@@ -876,7 +891,8 @@ export class WhatsAppService {
         const errorMessage = this.getErrorMessage(lastDisconnect?.error);
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
         const isBadMac = this.isBadMacError(errorMessage);
-        const isAuthRejected = this.isAuthRejected(statusCode, errorMessage);
+        const versionRejected = statusCode === 405;
+        const isAuthRejected = !versionRejected && this.isAuthRejected(statusCode, errorMessage);
 
         fileLog(`[handleConnectionClosed] statusCode=${statusCode}, shouldReconnect=${shouldReconnect}, isBadMac=${isBadMac}, isAuthRejected=${isAuthRejected}, intentionalStop=${this.intentionalStop}, isReconnecting=${this.isReconnecting}`);
 
@@ -963,6 +979,8 @@ export class WhatsAppService {
                 fileLog('[handleConnectionClosed] Initiating reconnect sequence');
                 this.cleanupSocket();
                 await this.retireAuthScope(true);
+                // A stale bundled Web revision can be refused before QR or login with 405.
+                if (versionRejected) this.refreshWebVersion = true;
                 this.scheduleReconnect(options);
             }
         } else {

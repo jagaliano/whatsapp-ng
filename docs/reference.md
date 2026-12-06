@@ -277,6 +277,8 @@ Diagnostics rotate `whatsapp-ng.runtime.log` at 5 MiB with one `.1` backup. New 
 
 ## Migration and recovery
 
+If the connection closes with `405` before login or before a QR code appears, WhatsApp may have rejected Baileys' bundled WhatsApp Web revision. On the existing reconnect schedule, subsequent attempts in the same extension runtime check the current revision from `https://web.whatsapp.com/sw.js` with a five-second timeout and no redirects. The lookup sends no account credentials or chat data. If it fails, the retry uses the bundled revision; `405` itself does not reset the saved login. If it persists, check reachability from Pi's network and inspect `whatsapp-ng.runtime.log` for the revision lookup outcome instead of deleting auth or history.
+
 Stop **every owning Pi process and service**, not just the WhatsApp connection, before moving an older installation. Preserve its state. Do not run competing clients, copy credentials, or delete auth/history to switch packages.
 
 Disable or remove the old extension/package before starting the new one; do not delete its data. For a Pi-managed installation, check `pi list` and disable the old resource through `pi config`, or remove its exact source with `pi remove <source>`. Check project-local installations too.

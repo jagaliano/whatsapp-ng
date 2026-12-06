@@ -158,6 +158,12 @@ Four tests covering the new scenarios (reuse the baileys mock pattern from `what
 | `logout() prevents auto-reconnect` | No new socket after logout + timer advance |
 | `start() failure during reconnect retries with backoff` | Second timer fires and creates socket after failure |
 
+## Follow-up implementation: WhatsApp Web handshake `405`
+
+Keep recovery in `WhatsAppService`. After a `405`, request the current revision through Baileys' `fetchLatestWaWebVersion()` with a five-second timeout and no redirects. Send no auth or chat data. Use the revision only when Baileys reports a live result and it fits the protocol fields; otherwise let Baileys use its bundled revision. Recheck the profile and lifecycle generation after the await. Do not change auth recovery for other status codes, reconnect backoff, persistence or startup configuration.
+
+Use synthetic socket events and a mocked lookup to verify QR forwarding on retry, preservation of saved login, bundled fallback and stop during the lookup. Run the normal source checks with an isolated home and no live socket.
+
 ## Complexity Tracking
 
-No constitution violations. Total change surface: ~25 lines modified/added in `whatsapp.service.ts` plus the new test file.
+The original implementation reported no constitution violations, with ~25 lines modified/added in `whatsapp.service.ts` plus the new test file. The `405` follow-up needs no new dependency, configuration or persistence.

@@ -106,3 +106,9 @@ All implementation tasks touch the same file (`whatsapp.service.ts`) and must be
 **Total tasks**: 9  
 **Parallelizable**: 0 implementation tasks (single file); test cases within T008 are independently writable  
 **MVP scope**: T001–T009 (all P1, tightly coupled, small surface area — implement all together)
+
+## Follow-up: WhatsApp Web handshake `405`
+
+- [x] T010 Add synthetic reconnect regressions for `405`, live revision selection, fallback and stop or logout during lookup in `tests/unit/whatsapp.service.reconnect.test.ts`.
+- [x] T011 Select the current Web revision on retries after `405` without resetting auth or changing the backoff in `src/services/whatsapp.service.ts`.
+- [x] T012 Document the recovery path and validate against the unpatched baseline and the patched checkout. On macOS arm64 with Node 26.14.0, `npm test -- --maxWorkers=2 tests/unit/whatsapp.service.reconnect.test.ts` failed the four new cases on the baseline and passed all nine on the patch. `npm test -- --maxWorkers=2` passed 2,595 tests, including isolated production-entry RPC fixtures; three opt-in 512 MiB cases were skipped. `npm run lint` and `npm run typecheck` passed. The operator separately confirmed pairing and inbound forwarding. Release review added logout-during-lookup coverage and pinned auth preservation when a `405` also carries a `bad-request` message; the focused suite then passed all ten tests.

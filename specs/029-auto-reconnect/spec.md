@@ -97,3 +97,7 @@ As a user who has deleted their WhatsApp session from the `/whatsapp` menu, I wa
 - A session invalidated server-side (auth rejection) is treated the same as a user-initiated removal and does not trigger auto-reconnect.
 - The existing exponential backoff mechanism for reconnect delays is acceptable and does not need to change.
 - Auto-reconnect state does not need to be persisted across process restarts; on restart, the agent follows the existing startup behavior (manual connect or `--whatsapp-ng-online` flag).
+
+## Follow-up correction: WhatsApp Web handshake `405`
+
+A `405` can indicate rejection of the bundled WhatsApp Web revision before login or QR pairing. It must not be treated as revoked authentication. Follow the existing reconnect schedule and look up the current revision on subsequent attempts in the same runtime. Use the bundled revision when the lookup does not yield a valid live revision. Explicit stop and logout must still prevent a pending lookup from opening a socket. Other disconnects do not themselves trigger a lookup.

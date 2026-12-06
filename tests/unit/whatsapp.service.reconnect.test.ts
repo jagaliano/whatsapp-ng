@@ -37,12 +37,12 @@ const baileysMocks = vi.hoisted(() => {
     return {
         sockets,
         makeWASocket: vi.fn(() => createSocket()),
-        fetchLatestBaileysVersion: vi.fn().mockResolvedValue({ version: [2, 3000, 0] }),
+        fetchLatestWaWebVersion: vi.fn(),
         makeCacheableSignalKeyStore: vi.fn((_keys: any, _logger: any) => _keys),
         reset() {
             sockets.length = 0;
             this.makeWASocket.mockReset().mockImplementation(() => createSocket());
-            this.fetchLatestBaileysVersion.mockReset().mockResolvedValue({ version: [2, 3000, 0] });
+            this.fetchLatestWaWebVersion.mockReset().mockResolvedValue({ version: [2, 3000, 1056000000], isLatest: true });
             this.makeCacheableSignalKeyStore.mockReset().mockImplementation((_keys: any, _logger: any) => _keys);
         }
     };
@@ -50,7 +50,7 @@ const baileysMocks = vi.hoisted(() => {
 
 vi.mock('baileys', () => ({
     makeWASocket: baileysMocks.makeWASocket,
-    fetchLatestBaileysVersion: baileysMocks.fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion: baileysMocks.fetchLatestWaWebVersion,
     makeCacheableSignalKeyStore: baileysMocks.makeCacheableSignalKeyStore,
     DisconnectReason: {
         loggedOut: 401,
@@ -76,6 +76,11 @@ const createSessionManager = () => ({
 const unexpectedClose = {
     connection: 'close',
     lastDisconnect: { error: { message: 'connection lost', output: { statusCode: 408 } } }
+};
+
+const versionRejected = {
+    connection: 'close',
+    lastDisconnect: { error: { message: 'Connection Failure', output: { statusCode: 405 } } }
 };
 
 describe('WhatsAppService reconnect behaviour', () => {
@@ -141,8 +146,76 @@ describe('WhatsAppService reconnect behaviour', () => {
         await vi.advanceTimersByTimeAsync(10_001);
         await settleStartedReconnect();
         expect(baileysMocks.makeWASocket).toHaveBeenCalledTimes(3);
+        expect(baileysMocks.fetchLatestWaWebVersion).not.toHaveBeenCalled();
 
         await service.stop();
+    });
+
+    it('uses the live Web revision on the next attempt after a 405, without deleting login', async () => {
+        vi.useFakeTimers();
+        const sessionManager = createSessionManager();
+        const service = new ServiceUnderTest(sessionManager as unknown as ConstructorParameters<typeof ServiceUnderTest>[0]);
+        const onQr = vi.fn();
+        service.setQRCodeCallback(onQr);
+
+        await service.start();
+        expect(baileysMocks.fetchLatestWaWebVersion).not.toHaveBeenCalled();
+        await baileysMocks.sockets[0].handlers.get('connection.update')!({
+            ...versionRejected,
+            lastDisconnect: { error: { ...versionRejected.lastDisconnect.error, message: 'bad-request' } }
+        });
+        await vi.advanceTimersByTimeAsync(5_001);
+        await settleStartedReconnect();
+
+        expect(baileysMocks.fetchLatestWaWebVersion).toHaveBeenCalledExactlyOnceWith({
+            redirect: 'error', signal: expect.any(AbortSignal)
+        });
+        expect(baileysMocks.makeWASocket).toHaveBeenLastCalledWith(expect.objectContaining({ version: [2, 3000, 1056000000] }));
+        expect(sessionManager.deleteAuthState).not.toHaveBeenCalled();
+        await baileysMocks.sockets[1].handlers.get('connection.update')!({ qr: 'synthetic-qr' });
+        expect(onQr).toHaveBeenCalledExactlyOnceWith('synthetic-qr');
+    });
+
+    it.each([
+        { version: [2, 3000, 1043857760], isLatest: false },
+        { version: [2, 3000, Number.MAX_SAFE_INTEGER], isLatest: true }
+    ])('keeps the bundled revision when the lookup returns no usable live version (%j)', async result => {
+        vi.useFakeTimers();
+        baileysMocks.fetchLatestWaWebVersion.mockResolvedValueOnce(result);
+        const sessionManager = createSessionManager();
+        const service = new ServiceUnderTest(sessionManager as unknown as ConstructorParameters<typeof ServiceUnderTest>[0]);
+        await service.start();
+        await baileysMocks.sockets[0].handlers.get('connection.update')!(versionRejected);
+        await vi.advanceTimersByTimeAsync(5_001);
+        await settleStartedReconnect();
+
+        expect(baileysMocks.fetchLatestWaWebVersion).toHaveBeenCalledOnce();
+        expect(baileysMocks.makeWASocket).toHaveBeenCalledTimes(2);
+        expect(baileysMocks.makeWASocket).toHaveBeenLastCalledWith(expect.not.objectContaining({ version: expect.anything() }));
+        expect(sessionManager.deleteAuthState).not.toHaveBeenCalled();
+    });
+
+    it.each(['stop', 'logout'] as const)('does not open a socket if %s is called during the live version lookup', async action => {
+        vi.useFakeTimers();
+        const sessionManager = createSessionManager();
+        const service = new ServiceUnderTest(sessionManager as unknown as ConstructorParameters<typeof ServiceUnderTest>[0]);
+        let beginLookup!: () => void;
+        let finishLookup!: (result: { version: number[]; isLatest: boolean }) => void;
+        const lookupStarted = new Promise<void>(resolve => { beginLookup = resolve; });
+        const lookupResult = new Promise<{ version: number[]; isLatest: boolean }>(resolve => { finishLookup = resolve; });
+        baileysMocks.fetchLatestWaWebVersion.mockImplementationOnce(() => { beginLookup(); return lookupResult; });
+
+        await service.start();
+        await baileysMocks.sockets[0].handlers.get('connection.update')!(versionRejected);
+        await vi.advanceTimersByTimeAsync(5_001);
+        await Promise.race([lookupStarted, settleStartedReconnect()]);
+        expect(baileysMocks.fetchLatestWaWebVersion).toHaveBeenCalledOnce();
+        const stopped = service[action]();
+        finishLookup({ version: [2, 3000, 1056000000], isLatest: true });
+        await stopped;
+
+        expect(baileysMocks.makeWASocket).toHaveBeenCalledOnce();
+        expect(sessionManager.deleteAuthState).toHaveBeenCalledTimes(action === 'logout' ? 1 : 0);
     });
 
     it('stop() cancels a pending reconnect timer', async () => {
