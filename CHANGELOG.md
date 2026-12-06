@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.15 — 2026-12-05
 
 - Recover from WhatsApp Web handshake `405` by checking the current web revision on existing transport retries. Bound the lookup to five seconds, preserve the bundled fallback, and do not treat `405` as revoked credentials. See [migration and recovery](docs/reference.md#migration-and-recovery).
 
