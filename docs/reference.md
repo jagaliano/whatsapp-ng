@@ -32,7 +32,7 @@ See [CrispASR setup](crispasr.md) for CLI/server configuration, language behavio
 
 ### Remote speech endpoints
 
-`configure_wa_stt` requires a current verified local terminal/RPC request or the configured transport-verified owner, not merely an allowed chat. Set `sttEndpoint`, `sttModel` and credential-variable **name** `sttEnv`; omitted fields are preserved and authorized `{}` selects local transcription. Owner/account/session changes, allow-list revocation or cancellation invalidate pending commits; failed writes preserve active settings and the prior file. Vision/Pi credentials are never substituted.
+`configure_wa_stt` requires a current verified local terminal/RPC request or the configured transport-verified owner, not merely an allowed chat. Set `sttEndpoint`, `sttModel` and credential-variable **name** `sttEnv`; omitted fields are preserved and authorized `{}` selects local transcription. Owner/account/session changes, allow-list revocation or cancellation invalidate pending commits; failed writes preserve active settings and the prior file. Vision/Pi credentials are never substituted. See [tool availability](#tool-availability) for when the model can call it.
 
 Terminal `/whatsapp` → **Voice → Advanced speech settings → Transcription backend** edits the same four saved fields without a model or phone path. It works while WhatsApp is Off or disconnected and without a configured owner. The entry shows **Local**, **Remote STT** or **Invalid Remote STT configuration**; invalid saved fields are named without echoing their contents, and a model containing control characters is shown as hidden and never prefilled. The key value is never requested or shown.
 
@@ -73,7 +73,7 @@ Child **Back to …** options name the destination and return there with refresh
 
 Phone `/voice mirror` and other mode changes require the configured, verified owner, not merely an allowed contact. Choose or review that person in terminal `/whatsapp` → **Chats / Owner → Owner**, preferably by selecting the known chat. **Voice → Set up replies for a chat** is the separate speech setup route. An authorized phone `/voice` refusal lists missing shared enablement, destination approval and/or group opt-in without disclosing backend details; phone commands never grant those permissions. An owner denial can mean no owner is configured or the actor does not match through verified identity evidence; never reconstruct a phone number from LID digits or bypass approval to resolve it.
 
-`configure_wa_tts` accepts verified local requests or the configured verified owner. It preserves omitted fields, clears `null`/blank fields, and `{}` selects Edge while preserving Edge preferences and reply modes. It never grants consent, enables speech or synthesizes immediately.
+`configure_wa_tts` accepts verified local requests or the configured verified owner. It preserves omitted fields, clears `null`/blank fields, and `{}` selects Edge while preserving Edge preferences and reply modes. It never grants consent, enables speech or synthesizes immediately. See [tool availability](#tool-availability) for when the model can call it.
 
 | Remote TTS field | Meaning |
 | --- | --- |
@@ -269,11 +269,21 @@ The startup locale selects `en`, `pt-BR`, `es` or `fr` through the override/save
 
 ## Off and diagnostics
 
-**Connection → Turn WhatsApp off** and owner `/off` require confirmation. They stop shared Pi work, withdraw known queued WhatsApp input, cancel pending speech/reporting/forwarding and close transport without deleting login/history/preferences. Local history/configuration/status remain available; network history requests are blocked. Off survives session replacement/reload in that process. Terminal Connect restores previously active outbound tools without replaying old work; a fresh process follows its saved auto-connect preference and startup flags.
+**Connection → Turn WhatsApp off** and owner `/off` require confirmation. They stop shared Pi work, withdraw known queued WhatsApp input, cancel pending speech/reporting/forwarding and close transport without deleting login/history/preferences. Terminal access to recents, configuration and status remains available; network history requests are blocked. See [tool availability](#tool-availability) for what the model can access. Off survives session replacement/reload in that process. Terminal Connect restores previously active outbound tools without replaying old work; a fresh process follows its saved auto-connect preference and startup flags.
 
 Already-issued effects cannot be recalled. Off does not purge unrelated Pi follow-ups or prior context. Numbered phone menus expire after five minutes, bind the verified owner/chat/session, and require quoted numeric replies in groups. Native polls require explicit experimental opt-in. Stop/abort does not constitute a durable queue purge.
 
 Diagnostics rotate `whatsapp-ng.runtime.log` at 5 MiB with one `.1` backup. New files are private (`0600`); logs contain extension metadata, not message bodies, transcripts, media, raw errors or protocol-key traces. `--verbose` does not enable Baileys protocol logging. Historical `whatsapp-ng.log` is untouched and may contain older private content. **Advanced → Privacy and logs** explains the policy without reading logs.
+
+### Tool availability
+
+New Pi sessions start with all nine WhatsApp model tools inactive by default. The first successful connection activates them together without changing other tools. Saved credentials and connection attempts alone do not activate them. Until then, the model cannot read local history or change speech settings; pairing, connecting, viewing Recents and configuring speech through terminal `/whatsapp` still work.
+
+Disconnects, including logout or rejected credentials after a connection, leave the active set alone; reconnecting in the same runtime does not undo an operator's tool changes. Explicit **Off** withdraws only active `send_wa_message`, `send_wa_media` and `send_reaction`, and a late connection cannot activate tools while Off. Off survives a new session in the same Pi process. Choosing **Connect WhatsApp** restores the send tools Off withdrew immediately, even if that connection fails. In a new session started while Off, the other six wait for a successful connection unless Pi selected or restored them separately.
+
+- **Startup selection:** Tools named with `--tools` can be active from startup. A plain list such as `--tools read,send_wa_media` leaves omitted tools unavailable even after connecting. Use `--exclude-tools send_reaction` to keep a tool unavailable without replacing the default selection. A `-name` entry in `--tools` changes only the startup selection, so a connection can activate that tool.
+- **Resume or reload:** Pi can restore previously active tools even before WhatsApp connects, including tools recorded before this feature. A reload or session replacement starts a new extension runtime: its first connection may re-enable tools you disabled in the old runtime.
+- **`/tree`:** Returning to a point before activation restores that point's tool set. WhatsApp stays connected and automatic replies are unaffected, but a reconnect in the same runtime will not bring the tools back. Return to a later point where they were active, or reload and connect again.
 
 ## Migration and recovery
 

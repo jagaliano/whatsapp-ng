@@ -1116,7 +1116,7 @@ describe('whatsapp-ng extension', () => {
     });
 
 describe('configure tool exposure is unchanged by the terminal Transcription backend (FR-005, FR-022, SC-007)', () => {
-    it('registers the same tools, command, flags and configure_wa_stt / configure_wa_tts definitions as before the change', async () => {
+    it('preserves the existing registrations except for inactive configure tool defaults (spec 050 C11)', async () => {
         // Fixture: the canonical dump of the pre-change (HEAD) entry, produced from a `git archive HEAD` extraction.
         const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
             : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as any)[key])])) : value;
@@ -1125,7 +1125,9 @@ describe('configure tool exposure is unchanged by the terminal Transcription bac
         const current = { tools: [...pi.tools.keys()].sort(), commands: [...pi.commands.keys()].sort(), flags: [...pi.flags.keys()].sort(),
             configure_wa_stt: pick('configure_wa_stt'), configure_wa_tts: pick('configure_wa_tts') };
         const before = JSON.parse(await readFile(new URL('../fixtures/configure-tools-exposure.head.json', import.meta.url), 'utf8'));
-        expect(current).toEqual(before);
+        expect(current).toEqual({ ...before,
+            configure_wa_stt: { ...before.configure_wa_stt, defaultActive: false },
+            configure_wa_tts: { ...before.configure_wa_tts, defaultActive: false } });
         expect(JSON.stringify(current)).not.toMatch(/Transcription backend|replaceSttConfig/);
     });
 });

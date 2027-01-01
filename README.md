@@ -99,7 +99,7 @@ Optional managed startup uses trusted `CRISPASR_STT_CMD` / `CRISPASR_TTS_CMD` JS
 
 Use any provider or self-hosted server implementing the OpenAI-compatible **`/audio/transcriptions`** API. This is not tied to Groq or to Pi's model provider; chat API compatibility alone does not guarantee transcription support.
 
-From a verified local terminal/RPC request or the configured WhatsApp owner's chat, ask Pi to call `configure_wa_stt` with your provider's base URL, transcription model and API-key environment-variable name. Other allowed contacts cannot change or clear these settings. The terminal also offers **Voice → Advanced speech settings → Transcription backend** to switch between Local and Remote STT and edit the same fields, including while WhatsApp is Off; it never asks for the key value. Replace these placeholders:
+After WhatsApp first connects, ask Pi to call `configure_wa_stt` from a verified local terminal/RPC request or the configured WhatsApp owner's chat. Other allowed contacts cannot change or clear these settings. To configure STT without connecting, use terminal `/whatsapp` → **Voice → Advanced speech settings → Transcription backend**. It works while WhatsApp is Off and never asks for the key value. For the tool call, replace these placeholders with your provider's base URL, transcription model and API-key environment-variable name:
 
 ```json
 {
@@ -175,7 +175,9 @@ Allowed people can use `/help` and `/status`. State-changing commands require th
 
 ## LLM-Callable Tools
 
-The extension registers these tools for Pi's agent:
+In a new Pi session, these tools appear for the model on the first successful WhatsApp connection. Use `/whatsapp` → **Connection → Connect WhatsApp**, or let auto-connect run. A disconnect leaves the tools active, and reconnecting does not re-enable tools you turned off. Explicit **Off** hides only the three send tools; **Connect WhatsApp** restores the ones Off hid.
+
+Before the first connection, the model cannot read local WhatsApp history or change speech settings by default. The terminal `/whatsapp` menu still offers Recents, pairing and **Voice** settings. To make specific tools available at startup, name them with `--tools`. See [tool availability](docs/reference.md#tool-availability) for selection and resumed sessions.
 
 | Tool | Direction | Description |
 | --- | --- | --- |
@@ -191,7 +193,7 @@ The extension registers these tools for Pi's agent:
 
 File uploads must be explicit and under the current workspace or extension media directory. Documents, images and videos may be up to the configured outbound limit (default **25 MiB**, maximum **512 MiB**, terminal **Advanced → Media limits**); audio and voice notes stay at 25 MiB. See [media size limits](docs/reference.md#media-size-limits). Mentioning a file path does not upload it. Native quotes require a retained, unambiguous message in the same chat.
 
-The three read-only inbox tools use the selected local archive under `~/.pi/agent/extensions/whatsapp-ng/archive/`. They work offline, never fetch network history and do not mark messages as read. The list/history tools default to, and cap at, 20 items; `check_wa_new_messages` returns all matching conversations. Only an explicit `request_wa_history` request fetches older messages; availability depends on WhatsApp and the linked devices.
+The three read-only inbox tools use the selected local archive under `~/.pi/agent/extensions/whatsapp-ng/archive/`. By default they become available after the first connection, then work offline. They never fetch network history or mark messages as read. The list/history tools default to, and cap at, 20 items; `check_wa_new_messages` returns all matching conversations. Only an explicit `request_wa_history` request fetches older messages; availability depends on WhatsApp and the linked devices.
 
 ## Data and privacy
 
@@ -207,7 +209,7 @@ See the [operating reference](docs/reference.md) for migration, recovery, media 
 
 ## Development
 
-The development baseline is Node 26.x and Pi 1.5.0.
+The development baseline is Node 26.x and Pi 1.12.0.
 
 ```bash
 git clone https://github.com/jagaliano/whatsapp-ng.git

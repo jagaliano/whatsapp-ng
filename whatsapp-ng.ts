@@ -307,6 +307,18 @@ export default async function (pi: ExtensionAPI) {
             suspendedOutboundTools.delete(profile);
         }
     }
+    const connectionTools = new Set<string>();
+    const registerConnectionTool: ExtensionAPI['registerTool'] = tool => {
+        connectionTools.add(tool.name);
+        pi.registerTool({ ...tool, defaultActive: false });
+    };
+    let connectionToolsActivated = false;
+    function activateConnectionTools(): void {
+        // Do not undo the operator's tool choices on reconnect.
+        if (connectionToolsActivated || deliberatelyOff) return;
+        connectionToolsActivated = true;
+        pi.setActiveTools([...new Set([...pi.getActiveTools(), ...connectionTools])]);
+    }
     async function turnWhatsAppOff(ctx: Pick<ExtensionContext, 'abort'>): Promise<void> {
         // Off is a transition, not a second request to abort newer terminal work.
         if (deliberatelyOff) return;
@@ -630,7 +642,10 @@ export default async function (pi: ExtensionAPI) {
             if ((whatsappService.getEffectiveStatus?.() ?? whatsappService.getStatus()) !== 'connected') {
                 phoneControls.reset(); reports.reset();
                 void Promise.all([stopSpeech(), managedSpeech.disconnect()]).catch(() => ctx.ui.notify(t('media.finalizeFailed'), 'error'));
-            } else syncManagedSpeech();
+            } else {
+                activateConnectionTools();
+                syncManagedSpeech();
+            }
             ctx.ui.setStatus('whatsapp', deliberatelyOff ? '| WhatsApp: Off' : formatFooterStatus(status));
         });
 
@@ -905,7 +920,7 @@ export default async function (pi: ExtensionAPI) {
         ? { ...input, messageId: input.messageId ?? '' } : undefined;
 
     // Register send_wa_message tool (LLM-callable)
-    pi.registerTool({
+    registerConnectionTool({
         name: "send_wa_message",
         label: "Send WhatsApp Message",
         description: "Explicit text delivery to a known WhatsApp contact/group JID, not normal replies: those are delivered automatically. Same-chat sends, including quotes, are refused while an approved automatic spoken final remains eligible. Already-covered legacy caption/tool-only responses retain explicit explanation. If jid is omitted, uses the unique owning conversation. Ambiguous or terminal-only turns require an explicit JID; idle manual calls retain last-conversation/operator fallback.",
@@ -975,7 +990,7 @@ export default async function (pi: ExtensionAPI) {
         }
     });
 
-    pi.registerTool({
+    registerConnectionTool({
         name: 'send_wa_media',
         label: t('media.toolLabel'),
         description: t('media.toolDescription'),
@@ -1053,7 +1068,7 @@ export default async function (pi: ExtensionAPI) {
     });
 
     // Register send_reaction tool (LLM-callable)
-    pi.registerTool({
+    registerConnectionTool({
         name: "send_reaction",
         label: t("tool.sendReaction.label"),
         description: t("tool.sendReaction.description"),
@@ -1101,7 +1116,7 @@ export default async function (pi: ExtensionAPI) {
         }
     });
 
-    pi.registerTool({
+    registerConnectionTool({
         name: "request_wa_history",
         label: t('history.label'),
         description: t('history.description'),
@@ -1128,7 +1143,7 @@ export default async function (pi: ExtensionAPI) {
     });
 
     // Register list_wa_conversations tool (LLM-callable, read-only)
-    pi.registerTool({
+    registerConnectionTool({
         name: "list_wa_conversations",
         label: t("tool.listConversations.label"),
         description: t("tool.listConversations.description"),
@@ -1169,7 +1184,7 @@ export default async function (pi: ExtensionAPI) {
     });
 
     // Register get_wa_conversation_history tool (LLM-callable, read-only)
-    pi.registerTool({
+    registerConnectionTool({
         name: "get_wa_conversation_history",
         label: t("tool.getHistory.label"),
         description: t("tool.getHistory.description"),
@@ -1212,7 +1227,7 @@ export default async function (pi: ExtensionAPI) {
     });
 
     // Register check_wa_new_messages tool (LLM-callable, read-only)
-    pi.registerTool({
+    registerConnectionTool({
         name: "check_wa_new_messages",
         label: t("tool.checkNew.label"),
         description: t("tool.checkNew.description"),
@@ -1244,7 +1259,7 @@ export default async function (pi: ExtensionAPI) {
         }
     });
 
-    pi.registerTool({
+    registerConnectionTool({
         name: "configure_wa_stt",
         label: "Configure WhatsApp STT",
         description: "Owner/local-only speech-to-text settings. Preserve omitted fields. Initial setup requires endpoint, model and API-key environment variable name, never the key value. Pass {} to restore local transcription. Persists to config.",
@@ -1287,7 +1302,7 @@ export default async function (pi: ExtensionAPI) {
         }
     });
 
-    pi.registerTool({
+    registerConnectionTool({
         name: 'configure_wa_tts', label: 'Configure WhatsApp speech',
         description: 'Owner/local-only speech backend settings. Preserve omitted fields; null or blank clears a field. Pass {} to select Edge while preserving Edge preferences and reply modes. With explicit openai-compatible protocol, ttsUseServerVoice: true omits voice for servers supporting a built-in voice; never use a placeholder voice. Does not enable speech, approve a destination, read a key or synthesize. Use terminal /whatsapp > Voice for consent/modes and Owner for phone authorization.',
         promptSnippet: 'configure_wa_tts updates backend configuration only, for a verified owner or verified local request. Never pass an API-key value. New destinations need separate terminal Voice consent; do not send a spoken copy through another tool.',

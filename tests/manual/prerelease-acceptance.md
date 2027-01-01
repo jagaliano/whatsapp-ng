@@ -143,7 +143,7 @@ API acceptance alone does not pass rendering, opening or playback. An uncertain 
 
 ## Transcription backends and configuration
 
-Record the original non-secret STT fields before any changes, approve each upload separately, then restore the originals. Do not change allow lists or unrelated settings when switching backends.
+Connect WhatsApp before the cases that call `configure_wa_stt`. Record the original non-secret STT fields before any changes, approve each upload separately, then restore the originals. Do not change allow lists or unrelated settings when switching backends.
 
 | Case | Setup/action | Expected result |
 | --- | --- | --- |

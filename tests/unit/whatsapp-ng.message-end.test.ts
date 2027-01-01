@@ -848,6 +848,110 @@ describe('whatsapp-ng owned turn delivery', () => {
             await vi.advanceTimersByTimeAsync(3500); expect(mocks.whatsappService.start).toHaveBeenCalledTimes(2);
         } finally { mocks.settingsMenus.connect(); vi.useRealTimers(); }
     });
+    describe('connect-activated tools (spec 050)', () => {
+        const whatsappTools = [
+            'send_wa_message', 'send_wa_media', 'send_reaction', 'request_wa_history', 'list_wa_conversations',
+            'get_wa_conversation_history', 'check_wa_new_messages', 'configure_wa_stt', 'configure_wa_tts'
+        ];
+        const setupDisconnected = async () => {
+            const { getStatus, getEffectiveStatus, setStatusCallback } = mocks.whatsappService;
+            getStatus.mockReturnValue('disconnected');
+            getEffectiveStatus.mockReturnValue('disconnected');
+            const { pi, ctx } = await setup();
+            pi.setActiveTools(['read']);
+            pi.setActiveTools.mockClear();
+            const callback = setStatusCallback.mock.calls.at(-1)![0];
+            const report = (status: 'connecting' | 'connected' | 'disconnected') => {
+                getStatus.mockReturnValue(status);
+                getEffectiveStatus.mockReturnValue(status);
+                callback(status);
+            };
+            return { pi, ctx, callback, report };
+        };
+
+        it('registers exactly the nine WhatsApp tools inactive (C1)', async () => {
+            const { pi } = await setupDisconnected();
+            expect([...pi.tools.keys()].sort()).toEqual([...whatsappTools].sort());
+            for (const tool of pi.tools.values()) expect(tool.defaultActive).toBe(false);
+        });
+
+        it('does not activate tools on an unsuccessful connection (C3)', async () => {
+            const { pi, report } = await setupDisconnected();
+            report('connecting');
+            report('disconnected');
+            expect(pi.setActiveTools).not.toHaveBeenCalled();
+            expect(pi.getActiveTools()).toEqual(['read']);
+        });
+
+        it('activates all nine tools once without losing read', async () => {
+            const { pi, report } = await setupDisconnected();
+            report('connected');
+            expect(pi.setActiveTools).toHaveBeenCalledOnce();
+            const [active] = pi.setActiveTools.mock.calls[0];
+            expect(active[0]).toBe('read');
+            expect([...active].sort()).toEqual(['read', ...whatsappTools].sort());
+        });
+
+        it('ignores a stale connected report, then activates on an effective connection (C16)', async () => {
+            const { pi, callback, report } = await setupDisconnected();
+            mocks.whatsappService.getStatus.mockReturnValue('connected');
+            callback('connected');
+            expect(pi.setActiveTools).not.toHaveBeenCalled();
+            expect(pi.getActiveTools()).toEqual(['read']);
+
+            report('connected');
+            expect(pi.setActiveTools).toHaveBeenCalledOnce();
+            expect(pi.getActiveTools().sort()).toEqual(['read', ...whatsappTools].sort());
+        });
+
+        it('leaves the operator tool selection unchanged on disconnect and reconnect (C5)', async () => {
+            const { pi, report } = await setupDisconnected();
+            try {
+                report('connected');
+                const selected = pi.getActiveTools().filter(name => name !== 'send_reaction');
+                pi.setActiveTools(selected);
+                pi.setActiveTools.mockClear();
+                report('disconnected');
+                expect(pi.getActiveTools()).toEqual(selected);
+                report('connected');
+                expect(pi.getActiveTools()).toEqual(selected);
+                expect(pi.setActiveTools).not.toHaveBeenCalled();
+            } finally { mocks.settingsMenus.connect(); }
+        });
+
+        it('ignores a late connection while Off and activates after Connect succeeds (C7, C8)', async () => {
+            const { pi, ctx, report } = await setupDisconnected();
+            try {
+                await mocks.settingsMenus.off(ctx);
+                pi.setActiveTools.mockClear();
+                report('connected');
+                expect(pi.setActiveTools).not.toHaveBeenCalled();
+                expect(pi.getActiveTools()).toEqual(['read']);
+
+                mocks.settingsMenus.connect();
+                expect(pi.setActiveTools).not.toHaveBeenCalled();
+                expect(pi.getActiveTools()).toEqual(['read']);
+
+                report('connected');
+                expect(pi.setActiveTools).toHaveBeenCalledOnce();
+                expect(pi.getActiveTools().sort()).toEqual(['read', ...whatsappTools].sort());
+            } finally { mocks.settingsMenus.connect(); }
+        });
+
+        it('withdraws only the activated send tools on Off and restores them on Connect (C6)', async () => {
+            const { pi, ctx, report } = await setupDisconnected();
+            const sendTools = ['send_wa_message', 'send_wa_media', 'send_reaction'];
+            try {
+                report('connected');
+                await mocks.settingsMenus.off(ctx);
+                expect(pi.getActiveTools().sort()).toEqual(['read', ...whatsappTools.filter(name => !sendTools.includes(name))].sort());
+
+                mocks.settingsMenus.connect();
+                expect(pi.getActiveTools().sort()).toEqual(['read', ...whatsappTools].sort());
+            } finally { mocks.settingsMenus.connect(); }
+        });
+    });
+
     it('wires Pi Escape/RPC abort into synthesis while turn_end is still awaiting it', async () => {
         const { pi, ctx } = await setup(); selectSpeech('voice'); const parent = new AbortController(); ctx.signal = parent.signal;
         let began!: () => void; const started = new Promise<void>(resolve => { began = resolve; });

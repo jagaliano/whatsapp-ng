@@ -12,15 +12,20 @@ import { formatWhatsAppText } from '../../src/services/whatsapp-text.ts';
 
 afterEach(() => { vi.unstubAllEnvs(); resetI18n(); });
 
+const whatsappTools = [
+    'send_wa_message', 'send_wa_media', 'send_reaction', 'request_wa_history', 'list_wa_conversations',
+    'get_wa_conversation_history', 'check_wa_new_messages', 'configure_wa_stt', 'configure_wa_tts'
+];
+
 /** Real Pi command context/lifecycle; WhatsApp transport and fixture model streams are synthetic. */
 describe('production phone-control Pi RPC gateway', () => {
-    it.each(['phone-polish:en', 'phone-polish:pt-BR', 'phone-polish:es', 'phone-polish:fr', 'menu-polish:en', 'menu-polish:pt-BR', 'menu-polish:es', 'menu-polish:fr', 'direct', 'owner-guidance', 'menu-ui', 'self-lid', 'stats', 'groups', 'self-auto', 'images', 'terminal', 'settings', 'reporting', 'models', 'server-voice', 'spoken-guard', 'tables', 'autoconnect', 'classify', 'classify-terminal', 'reload', 'reload-auto', 'reload-retry', 'reload-invalid', 'reload-fail', 'reload-off', 'reload-account', 'reload-account-auto', 'reload-offrace', 'reload-busy', 'local-preferences:fr', 'local-preferences-override:fr', 'local-preferences-blank:fr', 'stt-backend', ...(['darwin', 'linux'].includes(process.platform) ? ['managed-manual', 'managed-auto'] : [])])('exercises production phone controls and lifecycle fences (%s)', async scenario => {
+    it.each(['phone-polish:en', 'phone-polish:pt-BR', 'phone-polish:es', 'phone-polish:fr', 'menu-polish:en', 'menu-polish:pt-BR', 'menu-polish:es', 'menu-polish:fr', 'direct', 'owner-guidance', 'menu-ui', 'self-lid', 'stats', 'groups', 'self-auto', 'images', 'terminal', 'settings', 'reporting', 'models', 'server-voice', 'spoken-guard', 'tables', 'autoconnect', 'classify', 'classify-terminal', 'reload', 'reload-auto', 'reload-retry', 'reload-invalid', 'reload-fail', 'reload-off', 'reload-account', 'reload-account-auto', 'reload-offrace', 'reload-busy', 'local-preferences:fr', 'local-preferences-override:fr', 'local-preferences-blank:fr', 'stt-backend', 'lazy-tools', 'lazy-tools-nocreds', 'lazy-tools-auto', 'lazy-tools-only', 'lazy-tools-exclude', 'lazy-tools-request', 'lazy-tools-carry', ...(['darwin', 'linux'].includes(process.platform) ? ['managed-manual', 'managed-auto'] : [])])('exercises production phone controls and lifecycle fences (%s)', async scenario => {
         const [mode, locale = 'en'] = scenario.split(':');
         vi.stubEnv('WHATSAPP_NG_LOCALE', locale); initI18n(undefined);
         const root = await mkdtemp(join(tmpdir(), 'wa-phone-rpc-')); const home = join(root, 'home'); const workspace = join(root, 'workspace');
         const data = join(home, '.pi/agent/extensions/whatsapp-ng'); const metricsPath = join(root, 'metrics.json'); const networkPath = join(root, 'network.json');
         await mkdir(join(data, 'auth'), { recursive: true }); await mkdir(workspace);
-        const managed = mode.startsWith('managed-'); const reload = mode.startsWith('reload'); const automatic = mode === 'autoconnect' || mode === 'managed-auto' || (reload && !['reload', 'reload-off', 'reload-account', 'reload-offrace'].includes(mode));
+        const managed = mode.startsWith('managed-'); const reload = mode.startsWith('reload'); const automatic = mode === 'autoconnect' || mode === 'managed-auto' || mode === 'lazy-tools-auto' || (reload && !['reload', 'reload-off', 'reload-account', 'reload-offrace'].includes(mode));
         const serverMetrics = join(root, 'speech.jsonl'); let endpoint = '';
         if (managed) {
             const server = createServer(); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address();
@@ -28,7 +33,7 @@ describe('production phone-control Pi RPC gateway', () => {
             endpoint = `http://127.0.0.1:${address.port}/v1`; await new Promise<void>(resolve => server.close(() => resolve()));
         }
         const classify = mode === 'classify' || mode === 'classify-terminal';
-        const selfChat = mode === 'self-lid' || mode === 'self-auto'; const modelFixture = classify || mode === 'reload-busy' || ['stats', 'groups', 'self-auto', 'images', 'terminal', 'settings', 'reporting', 'models', 'server-voice', 'spoken-guard', 'tables'].includes(mode) || managed;
+        const selfChat = mode === 'self-lid' || mode === 'self-auto'; const modelFixture = classify || mode === 'reload-busy' || ['stats', 'groups', 'self-auto', 'images', 'terminal', 'settings', 'reporting', 'models', 'server-voice', 'spoken-guard', 'tables', 'lazy-tools-request'].includes(mode) || managed;
         const owner = selfChat ? '15550000009@s.whatsapp.net' : '15550000001@s.whatsapp.net';
         await writeFile(join(data, 'config.json'), JSON.stringify({ ...(mode.startsWith('local-preferences') ? { locale: 'fr' } : {}), operatorJid: mode === 'owner-guidance' || mode === 'stt-backend' ? '' : owner, ...(mode === 'stt-backend' ? { localSttLanguage: 'pt' } : {}), allowList: [{ number: '+' + owner.split('@')[0] }],
             ...(automatic ? { autoConnect: true } : {}),
@@ -41,7 +46,7 @@ describe('production phone-control Pi RPC gateway', () => {
             ...(['groups', 'images', 'terminal', 'settings', 'reporting', 'reload-busy'].includes(mode) ? { allowedGroups: [{ number: '120363000001@g.us' }] } : {}), ...(['images', 'settings'].includes(mode) ? { finalAfterAttachments: false } : {}), status: 'disconnected' }), { mode: 0o600 });
         if (mode === 'settings') await writeFile(join(data, 'whatsapp-ng.log'), 'Historical fixture: preserve unchanged', { mode: 0o644 });
         // Fresh random test material, not copied from an account; no socket connects to WhatsApp.
-        await writeFile(join(data, 'auth/creds.json'), JSON.stringify({ ...initAuthCreds(), registered: true,
+        if (mode !== 'lazy-tools-nocreds') await writeFile(join(data, 'auth/creds.json'), JSON.stringify({ ...initAuthCreds(), registered: true,
             me: { id: '15550000009@s.whatsapp.net', name: 'Synthetic fixture' } }, BufferJSON.replacer), { mode: 0o600 });
         if (mode === 'tables') await writeFile(join(workspace, 'fixture-table.txt'), 'Synthetic table attachment');
         const guard = join(root, 'block-network.mjs');
@@ -50,19 +55,26 @@ describe('production phone-control Pi RPC gateway', () => {
         const cli = fileURLToPath(new URL('./cli.js', import.meta.resolve('@mariozechner/pi-coding-agent')));
         const env = Object.fromEntries(['PATH', 'TMPDIR', 'LANG'].flatMap(key => process.env[key] ? [[key, process.env[key]!]] : []));
         Object.assign(env, { HOME: home, PI_CODING_AGENT_DIR: join(root, 'agent'), PI_OFFLINE: '1', WHATSAPP_NG_LOCALE: mode === 'local-preferences-override' ? 'es' : mode.startsWith('local-preferences') ? '' : locale,
-            WA_PHONE_RPC_POLISH: mode === 'phone-polish' ? '1' : '0', WA_PHONE_RPC_RELOAD_RACE: mode === 'reload-offrace' ? 'off' : mode === 'reload-busy' ? 'busy' : '', WA_PHONE_RPC_ACCOUNT_STARTS: mode.startsWith('reload-account') ? '2' : '', WA_PHONE_RPC_SLOW_STARTS: ['reload-off', 'reload-offrace'].includes(mode) ? '2' : '', WA_PHONE_RPC_FAIL_STARTS: mode === 'reload-fail' ? '2,3' : ['reload-retry', 'reload-invalid'].includes(mode) ? '2' : '', WA_PHONE_RPC_METRICS: metricsPath, WA_PHONE_RPC_CONFIG: join(data, 'config.json'), WA_PHONE_RPC_SELF_LID: selfChat ? '1' : '0', WA_PHONE_RPC_STATS: mode === 'stats' ? '1' : '0',
+            WA_PHONE_RPC_POLISH: mode === 'phone-polish' ? '1' : '0', WA_PHONE_RPC_RELOAD_RACE: mode === 'reload-offrace' ? 'off' : mode === 'reload-busy' ? 'busy' : '', WA_PHONE_RPC_ACCOUNT_STARTS: mode.startsWith('reload-account') ? '2' : '', WA_PHONE_RPC_SLOW_STARTS: ['reload-off', 'reload-offrace'].includes(mode) ? '2' : '', WA_PHONE_RPC_FAIL_STARTS: mode === 'lazy-tools-carry' ? '2,3,4,5' : mode === 'reload-fail' ? '2,3' : ['reload-retry', 'reload-invalid'].includes(mode) ? '2' : '', WA_PHONE_RPC_METRICS: metricsPath, WA_PHONE_RPC_CONFIG: join(data, 'config.json'), WA_PHONE_RPC_SELF_LID: selfChat ? '1' : '0', WA_PHONE_RPC_STATS: mode === 'stats' ? '1' : '0',
             WA_PHONE_RPC_GROUPS: ['groups', 'settings'].includes(mode) ? '1' : '0', WA_PHONE_RPC_SELF_AUTO: mode === 'self-auto' ? '1' : '0', WA_PHONE_RPC_CLASSIFY: classify ? '1' : '0', WA_PHONE_RPC_MODELS: mode === 'models' ? '1' : '0',
             WA_PHONE_RPC_OPTIONAL: ['images', 'terminal', 'tables'].includes(mode) ? mode : '', WA_PHONE_RPC_REPORTING: mode === 'reporting' ? '1' : '0', WA_PHONE_RPC_SERVER_VOICE: mode === 'server-voice' ? '1' : '0', WA_PHONE_RPC_SPOKEN_GUARD: mode === 'spoken-guard' ? '1' : '0',
+            WA_PHONE_RPC_LAZY_TOOLS: mode === 'lazy-tools-request' ? '1' : '0',
             ...(mode === 'stt-backend' ? { FIXTURE_STT_KEY: 'rpc-sentinel-key-never-read' } : {}),
             ...(managed ? { WA_PHONE_RPC_MANAGED: '1', WA_PHONE_RPC_MANAGED_ENDPOINT: endpoint, FIXTURE_KEY: 'synthetic-key', CRISPASR_STT_CMD: JSON.stringify({ executable: process.execPath,
                 args: [join(repo, 'tests/fixtures/managed-speech-server.mjs'), new URL(endpoint).port, 'whisper', 'fixture-loaded-model', 'normal', serverMetrics], cwd: root,
                 endpoint, backend: 'whisper', model: 'fixture-api-model', loadedModel: 'fixture-loaded-model', startupTimeoutMs: 5000 }) } : {}),
             NODE_OPTIONS: `--import=${guard} --import=${join(repo, 'tests/fixtures/phone-control-preload.mjs')}` });
-        const child = spawn(process.execPath, ['--experimental-test-module-mocks', cli, '--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-prompt-templates', '--tools', 'read,send_wa_message,send_wa_media,send_reaction,list_wa_conversations,get_wa_conversation_history,check_wa_new_messages,request_wa_history,configure_wa_stt,configure_wa_tts'.split(',').filter(name => mode !== 'settings' || name !== 'send_reaction').join(',') + (mode === 'images' ? ',fixture_image' : mode === 'reporting' ? ',write,edit' : ''),
+        const lazyTools = mode.startsWith('lazy-tools');
+        const toolArgs = mode === 'lazy-tools-only' ? ['--tools', 'read,send_wa_media']
+            : mode === 'lazy-tools-exclude' ? ['--exclude-tools', 'send_reaction']
+            : lazyTools || mode === 'stt-backend' ? [] : ['--tools',
+                ['read', ...whatsappTools].filter(name => mode !== 'settings' || name !== 'send_reaction').join(',')
+                    + (mode === 'images' ? ',fixture_image' : mode === 'reporting' ? ',write,edit' : '')];
+        const child = spawn(process.execPath, ['--experimental-test-module-mocks', cli, '--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-prompt-templates', ...toolArgs,
             '--provider', modelFixture ? 'fixture-phone' : 'openai', '--model', modelFixture ? 'model-01' : 'gpt-4o-mini',
             ...(modelFixture ? ['-e', join(repo, 'whatsapp-ng.ts'), '-e', join(repo, 'tests/fixtures/phone-control-rpc.extension.ts')]
                 : ['-e', join(repo, 'tests/fixtures/phone-control-rpc.extension.ts'), '-e', join(repo, 'whatsapp-ng.ts')]),
-            ...(automatic || managed || reload || mode === 'menu-polish' || mode === 'stt-backend' ? [] : ['--whatsapp-ng-online']), ...(mode === 'self-lid' ? ['--whatsapp-ng-native-polls'] : []),
+            ...(automatic || managed || reload || lazyTools || mode === 'menu-polish' || mode === 'stt-backend' ? [] : ['--whatsapp-ng-online']), ...(mode === 'self-lid' ? ['--whatsapp-ng-native-polls'] : []),
             ...(mode === 'local-preferences-blank' ? ['--', '--whatsapp-ng-locale='] : [])],
             { cwd: workspace, env, stdio: ['pipe', 'pipe', 'pipe'] });
         const waiters = new Map<string, (record: any) => void>(); const records: any[] = []; let buffer = ''; let stderr = ''; let serial = 0;
@@ -82,6 +94,10 @@ describe('production phone-control Pi RPC gateway', () => {
         });
         const prompt = (message: string) => request('prompt', { message });
         const metrics = async () => JSON.parse(await readFile(metricsPath, 'utf8')); const answered = new Set<string>();
+        const activeTools = async (): Promise<string[]> => {
+            await prompt('/phone-fixture tools');
+            return (await metrics()).activeTools;
+        };
         const select = async (choice: string) => {
             let dialog: any;
             await expect.poll(() => {
@@ -99,6 +115,55 @@ describe('production phone-control Pi RPC gateway', () => {
         };
         try {
             const initial = await request('get_state');
+            if (lazyTools) {
+                const only = mode === 'lazy-tools-only';
+                const modelRequest = mode === 'lazy-tools-request';
+                // Auto-connect may have finished before the first RPC command. Pi 1.12.0 defaults to these built-ins.
+                const before = automatic ? ['bash', 'edit', 'read', 'write'] : (await activeTools()).sort();
+                expect(before).toContain('read');
+                if (!automatic) {
+                    if (only) expect(before).toEqual(['read', 'send_wa_media']); // C9
+                    else expect(before.filter(name => whatsappTools.includes(name))).toEqual([]); // C2, C17
+                    expect((await metrics()).socketStarts).toBe(0);
+                }
+                const after = only ? before
+                    : [...before, ...whatsappTools.filter(name => mode !== 'lazy-tools-exclude' || name !== 'send_reaction')].sort();
+                if (mode !== 'lazy-tools-nocreds') {
+                    if (modelRequest) {
+                        await prompt('Synthetic terminal task before WhatsApp connects');
+                        await expect.poll(async () => (await metrics()).statsSettled, { timeout: 10_000 }).toBe(1);
+                    }
+                    const connect = async () => {
+                        const menu = prompt('/whatsapp');
+                        await select('Connection'); await select('Connect WhatsApp'); await menu;
+                    };
+                    if (!automatic) await connect();
+                    await expect.poll(async () => JSON.parse(await readFile(join(data, 'config.json'), 'utf8')).status, { timeout: 10_000 }).toBe('connected');
+                    if (modelRequest) {
+                        await prompt('/phone-fixture stats-start');
+                        await expect.poll(async () => (await metrics()).statsSettled, { timeout: 10_000 }).toBe(2);
+                        expect((await metrics()).requestTools).toEqual([before, after]); // C15
+                    }
+                    await expect.poll(async () => (await activeTools()).sort(), { timeout: 5000 }).toEqual(after); // C4, C9, C10, C12
+                    expect((await metrics()).socketStarts).toBe(1);
+                    if (mode === 'lazy-tools-carry') {
+                        // C14: Off outlives the session. Connect restores the send tools even if it fails.
+                        const off = prompt('/whatsapp');
+                        await select('Connection'); await select('Turn WhatsApp off'); await confirm(); await off;
+                        await request('new_session');
+                        expect((await request('get_state')).sessionId).not.toBe(initial.sessionId);
+                        expect((await activeTools()).sort()).toEqual(before);
+                        await connect();
+                        await expect.poll(async () => (await metrics()).socketStarts, { timeout: 10_000 }).toBe(2);
+                        expect((await activeTools()).sort()).toEqual([...before, 'send_wa_message', 'send_wa_media', 'send_reaction'].sort());
+                    }
+                }
+                expect((await metrics()).modelStarts).toBe(modelRequest ? 2 : 0);
+                expect(JSON.parse(await readFile(networkPath, 'utf8')).networkAttempts).toBe(0);
+                const errors = records.filter(record => record.type === 'extension_error').map(record => record.error);
+                expect(errors).toEqual(mode === 'lazy-tools-carry' ? ['Synthetic socket start failure'] : []);
+                return;
+            }
             if (mode.startsWith('local-preferences')) {
                 const registration = async (expectedCommand: string, expectedMedia: string) => {
                     const commands = await request('get_commands');
@@ -305,6 +370,7 @@ describe('production phone-control Pi RPC gateway', () => {
             }
             if (mode === 'stt-backend') {
                 // Spec 049 T044: Off, no owner; Local → Remote STT → Local through the production entry.
+                expect((await activeTools()).filter(name => whatsappTools.includes(name))).toEqual([]); // Spec 050 C13
                 const saved = async () => JSON.parse(await readFile(join(data, 'config.json'), 'utf8'));
                 const input = async (value: string) => {
                     let dialog: any;

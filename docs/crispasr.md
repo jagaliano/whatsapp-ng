@@ -297,7 +297,7 @@ Save the exports in a file and load it with `source /absolute/path/to/crispasr-e
 
 For a manual test before automatic speech resumes, first choose `/whatsapp` → **Voice → Turn speech off everywhere (revoke consent)**. Otherwise, approval for the same endpoint/protocol/credential-variable identity survives model/voice changes.
 
-Inside Pi, ask the agent to call these tools; they are **not shell commands**:
+Connect WhatsApp first, then ask the Pi agent to call these tools; they are **not shell commands**. To configure without connecting, use terminal `/whatsapp` → **Voice → Advanced speech settings**. See [tool availability](reference.md#tool-availability).
 
 ```js
 configure_wa_stt({

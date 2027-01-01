@@ -1,9 +1,9 @@
 /** Isolated synthetic transport/provider controls; production owns settings, auth and lifecycle. */
 import type { ExtensionAPI } from '@mariozechner/pi-coding-agent';
 import { Type } from '@sinclair/typebox';
-import { createAssistantMessageEventStream, type Api, type AssistantMessage, type Model, type SimpleStreamOptions } from '@earendil-works/pi-ai';
+import { createAssistantMessageEventStream, type Api, type AssistantMessage, type Context, type Model, type SimpleStreamOptions } from '@earendil-works/pi-ai';
 interface Observation { event: string; messageType?: string; role?: string; source?: string; whatsappRequest?: boolean; customType?: string }
-interface Fixture { metrics: { modelStarts: number; cancelled: number; activeTools: string[]; statsConsumed?: number; statsSettled?: number; providerRequests?: number; observations?: Observation[]; registration?: { mediaDescription?: string } }; save(): void; deliver(text: string, responses?: number): Promise<void>; deliverGroup(text: string, reply?: boolean): Promise<void>; voteNext(): Promise<void> }
+interface Fixture { metrics: { modelStarts: number; cancelled: number; activeTools: string[]; statsConsumed?: number; statsSettled?: number; providerRequests?: number; requestTools?: string[][]; observations?: Observation[]; registration?: { mediaDescription?: string } }; save(): void; deliver(text: string, responses?: number): Promise<void>; deliverGroup(text: string, reply?: boolean): Promise<void>; voteNext(): Promise<void> }
 export default function (pi: ExtensionAPI) {
     const stats = process.env.WA_PHONE_RPC_STATS === '1'; const groups = process.env.WA_PHONE_RPC_GROUPS === '1';
     const optional = process.env.WA_PHONE_RPC_OPTIONAL; const images = optional === 'images'; const terminal = optional === 'terminal'; const tables = optional === 'tables';
@@ -13,7 +13,8 @@ export default function (pi: ExtensionAPI) {
     // Records only host-delivered events; it never supplies or rewrites a classification.
     const classify = process.env.WA_PHONE_RPC_CLASSIFY === '1';
     const race = process.env.WA_PHONE_RPC_RELOAD_RACE;
-    const selfAuto = process.env.WA_PHONE_RPC_SELF_AUTO === '1'; const modelFixture = race === 'busy' || classify || stats || groups || selfAuto || images || terminal || reporting || search || managed || serverVoice || spokenGuard || tables;
+    const lazyTools = process.env.WA_PHONE_RPC_LAZY_TOOLS === '1';
+    const selfAuto = process.env.WA_PHONE_RPC_SELF_AUTO === '1'; const modelFixture = race === 'busy' || classify || stats || groups || selfAuto || images || terminal || reporting || search || managed || serverVoice || spokenGuard || tables || lazyTools;
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGP4z8DwHwohFABFzAf5Zsv/OQAAAABJRU5ErkJggg==';
     if (images) pi.registerTool({ name: 'fixture_image', label: 'Synthetic image', description: 'Isolated fixture image result only', parameters: Type.Object({}),
         execute: async () => ({ content: [{ type: 'image', mimeType: 'image/png', data: png }, { type: 'image', mimeType: 'image/png', data: png }], details: {} }) });
@@ -21,10 +22,24 @@ export default function (pi: ExtensionAPI) {
         baseUrl: 'https://fixture.invalid', apiKey: 'SYNTHETIC-NOT-A-KEY', api: 'openai-completions',
         models: Array.from({ length: 11 }, (_, index) => ({ id: `model-${String(index + 1).padStart(2, '0')}`, name: `Fixture ${index + 1}`,
             reasoning: false, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 256 })),
-        ...(modelFixture ? { streamSimple: (model: Model<Api>, _context: unknown, options?: SimpleStreamOptions) => {
+        ...(modelFixture ? { streamSimple: (model: Model<Api>, context: Context, options?: SimpleStreamOptions) => {
             const stream = createAssistantMessageEventStream();
-            if (!options?.signal?.aborted) { const state = fixture(); state.metrics.providerRequests = (state.metrics.providerRequests ?? 0) + 1; state.save(); }
-            const messages = (_context as { messages?: Array<{ role: string; content?: unknown }> }).messages ?? [];
+            const messages = context.messages;
+            if (!options?.signal?.aborted) {
+                const state = fixture();
+                state.metrics.providerRequests = (state.metrics.providerRequests ?? 0) + 1;
+                if (lazyTools) {
+                    // Pi declares tools in system messages, not context.tools. Replay each delta.
+                    const declared = new Set<string>();
+                    for (const message of messages) {
+                        if (message.role !== 'system') continue;
+                        for (const tool of message.toolsRemoved ?? []) declared.delete(tool.name);
+                        for (const tool of message.toolsAdded ?? []) declared.add(tool.name);
+                    }
+                    (state.metrics.requestTools ??= []).push([...declared].sort());
+                }
+                state.save();
+            }
             const tableStep = messages.filter(entry => entry.role === 'toolResult').length;
             const tool = ((images || reporting || managed || serverVoice || spokenGuard) && messages.at(-1)?.role === 'user') || (tables && tableStep < 2);
             const table = '# T\n| A | B |\n|---|---|\n| x | y |';
