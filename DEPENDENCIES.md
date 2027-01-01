@@ -2,7 +2,7 @@
 
 ## Maintainer reproduction
 
-Use the committed npm lockfile with Node 26.x and Pi 1.5.0, matching the development SDK/AI/TUI cohort:
+Use the committed npm lockfile with Node 26.x and Pi 1.12.0, matching the development SDK/AI/TUI cohort:
 
 ```sh
 npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
@@ -41,8 +41,8 @@ The following is the earlier source/control checkpoint, not the current RC2 arti
 | Transport | Baileys 7.0.0-rc14 exact | Preserve the characterized transport; no protocol patch or newer prerelease. |
 | PDF | LiteParse 2.17.0 exact | Upgrade from 2.15.1; native text extraction, real local OCR, corrupt-file recovery and worker cleanup tested. |
 | Edge speech | msedge-tts 2.1.1 exact, MIT | Adopt merged PR #43's Bing/v2 signing fix; align consent identity, require completed protocol/audio and retain bounded worker cancellation. |
-| Dev SDK/AI/TUI | Official Pi 1.5.0 packages, retaining legacy SDK/TUI import aliases | Align the SDK cohort with the installed host; keep runtime host peers wildcard rather than bundling copies. |
-| Dev TypeBox | Legacy name aliased to typebox 1.3.27 | Pi 1.4.0 and 1.5.0 both depend on this independent TypeBox version; the alias is intentionally kept there. |
+| Dev SDK/AI/TUI | Official Pi 1.12.0 packages, retaining legacy SDK/TUI import aliases | Align the SDK cohort with the installed host; keep runtime host peers wildcard rather than bundling copies. |
+| Dev TypeBox | Legacy name aliased to typebox 1.3.27 | Pi 1.4.0, 1.5.0 and 1.12.0 all depend on this independent TypeBox version; the alias is intentionally kept there. |
 | Test tools | Vitest/coverage 5.0.5, required Vite peer 8.3.5, Node types 26.6.5 | Remove the old critical Tinypool/test-server paths and satisfy declared tooling peers. |
 
 The wildcard runtime host peers remain unchanged; dev copies are not runtime dependencies. The real SDK policy/input/image ownership test is retained with the current ModelRuntime API, an intercepted stream, blocked fetch and assertions of zero provider fetches.
@@ -138,6 +138,12 @@ The SDK, AI and TUI development dependencies and their Pi dependencies use versi
 The SDK, AI and TUI development dependencies and their Pi dependencies moved from 1.4.0 to 1.5.0; runtime peers remain wildcard host-supplied imports and are not bundled. Pi 1.5.0 still resolves `typebox` 1.3.27, so the legacy `@sinclair/typebox` alias is unchanged. A clean `npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund` reproduced the committed lock without modifying it or building native tools/downloading models.
 
 Validation on **November 7, 2026** (macOS, Node v26.13.0, two workers, disposable `HOME`/`PI_CODING_AGENT_DIR`, allow-listed credential-free environment) passed **1633 tests/86 files** with zero failures and zero skips, plus lint and typecheck. `tests/unit/package-manifest.test.ts` now pins the 1.5.0 aliases, so an accidental cohort drift fails the suite. Those results cover the dependency bump and non-audio unit/contract coverage on this platform; they do not establish other platforms, live WhatsApp behavior, provider calls, native-binary qualification or the installed host's own dependency graph.
+
+### Pi 1.12.0 alignment
+
+The SDK, AI and TUI development dependencies and their Pi dependencies moved from 1.5.0 to 1.12.0, the latest npm release on January 1, 2027. Only development lock entries changed. Runtime peers remain wildcard host-supplied imports and are not bundled, and Pi 1.12.0 still resolves `typebox` 1.3.27. `tests/unit/package-manifest.test.ts` now pins the 1.12.0 aliases.
+
+Validation on **January 1, 2027** (macOS, Node v26.15.1, two workers, disposable `HOME`/`PI_CODING_AGENT_DIR`, allow-listed credential-free environment) passed **2610 tests/107 files** with zero failures, plus lint and typecheck. Three opt-in 512 MiB media tests were skipped. The production audit reports **0 findings**. The full-tree audit reports **9 affected development packages (one critical, one high, seven moderate)**, down from 13 before the update; the critical finding is [Vite's network-exposed development server](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), whose offered fix is outside the pinned version and was not applied. Those results cover this platform only; they do not establish other platforms, provider calls or the installed host's own dependency graph.
 
 ### Latest audit refresh
 

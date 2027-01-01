@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.16 — 2027-01-01
+
+- Keep the nine WhatsApp model tools inactive by default until the first successful connection. Disconnects keep the active selection; explicit Off still hides only the send tools. Headless runs that need WhatsApp tools without connecting must name them with `--tools`. See [tool availability](docs/reference.md#tool-availability) and [spec 050](specs/050-connect-activated-tools/spec.md).
+
+- Align the SDK/AI/TUI development cohort and lockfile with Pi 1.12.0, so the suite runs against the current host release. Runtime host peers stay wildcard and the `typebox` 1.3.27 alias is unchanged. See [Pi 1.12.0 alignment](DEPENDENCIES.md#pi-1120-alignment).
+
+- Refresh the project’s Spec Kit Pi integration from 1.4.3 to 1.5.1 and its `git` extension from 1.0.0 to 1.0.11. The Bash scripts and prompts pick up the upstream fixes, new specs and plans get today’s date filled in, and the extension’s feature-branch scripts are renamed to `create-new-feature-branch.*` (the legacy `.devin` workflow follows). The extension update re-enabled all Git hooks; they were set back to disabled. `AGENTS.md` and the constitution are unchanged by this refresh.
+
+- Refresh two transitive production dependencies in the maintainer lockfile: `ws` from `8.23.1` to `8.23.4` ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234), [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr), [GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w), [GHSA-25qv-j4h4-x525](https://github.com/advisories/GHSA-25qv-j4h4-x525)) and `axios` from `1.20.0` to `1.23.0` ([GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc), [GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r)). Declared dependency ranges are unchanged. Existing consumer lockfiles need a separate refresh.
+
 ## 1.1.15 — 2026-12-05
 
 - Recover from WhatsApp Web handshake `405` by checking the current web revision on existing transport retries. Bound the lookup to five seconds, preserve the bundled fallback, and do not treat `405` as revoked credentials. See [migration and recovery](docs/reference.md#migration-and-recovery).
