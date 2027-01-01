@@ -33,6 +33,7 @@ Thumbs.db
 /.pi/cache/
 /.pi/hindsight/
 /.pi/loops/
+/.pi/tasks/
 /.vitest/
 /*.tgz
 /bug.txt
